@@ -4800,3 +4800,14 @@ def test_template_whose_subject_is_the_label_row_plus_its_condition_repeats_per_
     got = {(r["sample_row_id"], r["attributes"][0]["value"], r["attributes"][1]["value"])
            for r in records if r["record_id"] != "kin"}
     assert got == {("s_0", "6.9 ± 1.2 g·L-1", "60"), ("s_1", "3.5 ± 0.68 g·L-1", "50")}
+
+
+def test_a_greek_letter_in_math_reads_as_its_unicode_letter():
+    from fairifier.utils.document_text import normalize_source_evidence_text as norm
+
+    # eng_2024_10_015: the source writes "DepoPETase $\beta$", the reviewer "DepoPETase β".
+    assert norm("purified DepoPETase   $\\beta$   (V20)") == norm("purified DepoPETase β (V20)")
+    assert norm("a \\( \\Delta \\)Tm of 17.1 °C") == "a ΔTm of 17.1°C"
+    assert norm("$\\beta$-lactamase") == "β-lactamase"
+    # Math holding a name with other commands stays math.
+    assert norm("$k_{cat}$") == "$k_{cat}$"
