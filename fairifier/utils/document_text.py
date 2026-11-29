@@ -31,6 +31,16 @@ def _plain_math(match: "re.Match[str]") -> str:
     return " ".join(body.split()) if _PLAIN_MATH_RE.fullmatch(body) else match[0]
 
 
+_GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "zeta": "ζ",
+    "eta": "η", "theta": "θ", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ",
+    "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "phi": "φ", "chi": "χ", "psi": "ψ",
+    "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ",
+    "Pi": "Π", "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+}
+_GREEK_PATTERN = "|".join(sorted(_GREEK, key=len, reverse=True))
+
+
 def normalize_source_evidence_text(value: Any) -> str:
     """Normalize display typography, preserving scientific identifiers and signs."""
     text = unicodedata.normalize("NFC", "" if value is None else str(value)).translate(
@@ -50,6 +60,10 @@ def normalize_source_evidence_text(value: Any) -> str:
     text = re.sub(r"\^\{\s*\\circ\s*\}", "°", text)
     text = re.sub(r"\$([+-]?(?:\d+(?:\.\d*)?|\.\d+)°)\$", r"\1", text)
     text = re.sub(r"(?<=\d)[ \t]*°[ \t]*(?=[CFK](?![A-Za-z]))", "°", text)
+    # A Greek letter written as math ("DepoPETase $\beta$", "\( \Delta \)Tm")
+    # is the same name as its Unicode letter ("DepoPETase β", "ΔTm").
+    text = re.sub(r"\$\s*\\(" + _GREEK_PATTERN + r")\s*\$|\\\(\s*\\(" + _GREEK_PATTERN + r")\s*\\\)",
+                  lambda match: _GREEK[match[1] or match[2]], text)
     # Inline math that only holds numbers and symbols ("$42.6 \pm 2.9\%$",
     # "g L $^{-1}$") reads the same as its plain spelling ("42.6 ± 2.9%",
     # "g L-1" or "g L⁻¹"). Math with names or other commands is kept.
