@@ -24,6 +24,7 @@ from ..models import FAIRifierState
 from ..services.fairds_api_parser import FAIRDSAPIParser
 from ..utils.document_text import normalize_source_evidence_text, read_document_text
 from ..utils.entity_plan import (
+    decross_unconfirmed_groups,
     contacts_from_names,
     contacts_from_source_text,
     expand_table_row_templates,
@@ -2985,6 +2986,19 @@ Authoritative table profiles with value distributions and example rows:
                     "🧾 Independently audited source-table column dispositions: "
                     + ", ".join(record_repairs),
                 )
+            if attempt == max_attempts:
+                # Repairs that still cross untested factors would otherwise be
+                # expanded in full by the best-plan fallback (s41467: 3,788
+                # assay rows, 270k cells). On the last attempt code splits them.
+                claims, decrossed = decross_unconfirmed_groups(
+                    claims, MAX_UNCONFIRMED_CROSSED_ROWS
+                )
+                if decrossed:
+                    self.log_execution(
+                        state,
+                        f"🪓 Split {len(decrossed)} untested factor cross(es) on the last attempt: "
+                        + " | ".join(note[:160] for note in decrossed),
+                    )
             materialized = materialize_entity_claims(
                 claims,
                 field_catalog=field_catalog,

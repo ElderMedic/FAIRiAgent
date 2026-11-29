@@ -659,6 +659,86 @@ def materialize_entity_spec(spec: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def decross_unconfirmed_groups(
+    claims: Mapping[str, Any], max_rows: int,
+) -> tuple[Dict[str, Any], List[str]]:
+    """Stop a design group from crossing factors the source never crossed.
+
+    Code builds every combination of a group's dimensions. When a group still
+    crosses two or more factors into more than ``max_rows`` rows at a level
+    and gives no source sentence that every combination was run, only the
+    named factor with the most levels keeps its rows at that level. The other
+    crossed factors, and any factor of the group whose levels the source
+    counts but never names, become one descriptive level listing their values
+    (or count), with a review note. Named factors that crossed nothing, such
+    as the enzymes of a group crossed only at the Assay level, keep their rows.
+    A screening paper (57 unnamed enzymes x pH x temperature x replicate) then
+    yields one row per named pH condition instead of thousands of invented
+    combinations.
+    """
+    def count_of(dimension: Mapping[str, Any]) -> int:
+        try:
+            return int(dimension.get("level_count") or len(dimension.get("explicit_values") or []))
+        except (TypeError, ValueError):
+            return 0
+
+    def named(dimension: Mapping[str, Any]) -> List[str]:
+        return [str(v).strip() for v in dimension.get("explicit_values") or [] if str(v).strip()]
+
+    out = deepcopy(dict(claims))
+    notes: List[str] = []
+    for group in out.get("design_groups") or []:
+        if not isinstance(group, dict):
+            continue
+        evidence = " ".join(str(group.get("evidence") or "").split()).lower()
+        factorial = " ".join(str(group.get("full_factorial_evidence") or "").split()).lower()
+        if factorial and factorial in evidence:
+            continue
+        group_id = str(group.get("group_id") or "design_group")
+        dims = [d for d in group.get("dimensions") or [] if isinstance(d, dict)]
+        keep_ids = set()
+        crossed_ids = set()
+        crossing = False
+        for level in ("observationunit", "sample", "assay"):
+            here = [d for d in dims if count_of(d) > 1
+                    and level in {str(x).strip().lower() for x in d.get("applies_to") or []}]
+            rows = 1
+            for d in here:
+                rows *= count_of(d)
+            if len(here) < 2 or rows <= max_rows:
+                continue
+            crossing = True
+            crossed_ids.update(id(d) for d in here)
+            candidates = [d for d in here if len(named(d)) > 1]
+            if candidates:
+                keep_ids.add(id(max(candidates, key=lambda d: len(named(d)))))
+        if not crossing:
+            continue
+        for dimension in dims:
+            count = count_of(dimension)
+            values = named(dimension)
+            # Collapse a factor that took part in a crossing, and any factor of
+            # the group whose levels the source counts but never names. A named
+            # material factor that crossed nothing keeps its rows.
+            if count <= 1 or id(dimension) in keep_ids:
+                continue
+            if id(dimension) not in crossed_ids and len(values) > 1:
+                continue
+            listed = "; ".join(values) if values else f"{count} levels not named in the source"
+            dimension["level_count"] = 1
+            dimension["explicit_values"] = [listed]
+            dimension["known_values"] = []
+            dimension["origin"] = "explicit"
+            note = (
+                f"{dimension.get('name')} ({count} levels: {listed}) is listed, not expanded into "
+                f"rows, in {group_id}: the group crossed factors and the source does not state "
+                "that every combination was run."
+            )
+            group.setdefault("unresolved_ambiguities", []).append(note)
+            notes.append(note)
+    return out, notes
+
+
 def materialize_entity_claims(
     claims: Mapping[str, Any],
     *,

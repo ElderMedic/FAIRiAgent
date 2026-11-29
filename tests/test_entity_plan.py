@@ -4811,3 +4811,72 @@ def test_a_greek_letter_in_math_reads_as_its_unicode_letter():
     assert norm("$\\beta$-lactamase") == "β-lactamase"
     # Math holding a name with other commands stays math.
     assert norm("$k_{cat}$") == "$k_{cat}$"
+
+
+def _screening_group(**extra):
+    return {
+        "group_id": "group_002", "label": "pH screen", "evidence": "Enzymes were assayed at pH and temperature.",
+        "dimensions": [
+            {"name": "enzyme", "level_count": 5, "origin": "explicit",
+             "explicit_values": ["102", "611", "702", "715", "716"], "applies_to": ["observationunit", "sample"]},
+            {"name": "pH", "level_count": 4, "origin": "explicit",
+             "explicit_values": ["pH 4.5", "pH 5.0", "pH 5.5", "pH 6.0"], "applies_to": ["assay"]},
+            {"name": "temperature", "level_count": 5, "origin": "explicit",
+             "explicit_values": ["30 °C", "40 °C", "50 °C", "60 °C", "70 °C"], "applies_to": ["assay"]},
+            {"name": "replicate", "level_count": 3, "origin": "derived", "applies_to": ["assay"]},
+        ],
+        **extra,
+    }
+
+
+def test_an_untested_factor_cross_keeps_one_named_factor_and_the_materials():
+    from fairifier.utils.entity_plan import decross_unconfirmed_groups
+
+    claims, notes = decross_unconfirmed_groups({"design_groups": [_screening_group()]}, 48)
+    dims = {d["name"]: d for d in claims["design_groups"][0]["dimensions"]}
+    # pH x temperature x replicate = 60 Assay rows per enzyme; temperature has the most named levels.
+    assert dims["temperature"]["level_count"] == 5
+    assert dims["pH"]["level_count"] == 1 and "pH 4.5; pH 5.0" in dims["pH"]["explicit_values"][0]
+    assert dims["replicate"]["level_count"] == 1
+    # The named enzymes crossed nothing at their own level and keep their rows.
+    assert dims["enzyme"]["level_count"] == 5
+    assert len(notes) == 2 and all("not expanded into rows" in note for note in notes)
+
+
+def test_a_counted_but_unnamed_factor_of_a_crossing_group_is_listed_not_expanded():
+    from fairifier.utils.entity_plan import decross_unconfirmed_groups
+
+    group = _screening_group()
+    group["dimensions"][0] = {"name": "enzyme", "level_count": 57, "origin": "derived",
+                              "applies_to": ["observationunit", "sample"]}
+    claims, _ = decross_unconfirmed_groups({"design_groups": [group]}, 48)
+    enzyme = claims["design_groups"][0]["dimensions"][0]
+    assert enzyme["level_count"] == 1 and "57 levels not named" in enzyme["explicit_values"][0]
+
+
+def test_a_stated_full_factorial_or_a_small_cross_is_left_alone():
+    from fairifier.utils.entity_plan import decross_unconfirmed_groups
+
+    quote = "Every enzyme was assayed at every pH and temperature in triplicate."
+    stated = _screening_group(evidence=quote, full_factorial_evidence=quote)
+    small = _screening_group()
+    small["dimensions"] = small["dimensions"][:2]
+    for group in (stated, small):
+        claims, notes = decross_unconfirmed_groups({"design_groups": [group]}, 48)
+        assert notes == [] and claims["design_groups"][0] == group
+
+
+@pytest.mark.parametrize("errors,status,hard", [
+    ([], "executed", False),
+    (["Independent review rejected reported record mat_x: not in the source."], "review_required", False),
+    (["Design group group_002 crosses pH (4) x temperature (5) into 60 assay rows."], "gate_failed", True),
+])
+def test_the_planner_gate_fails_only_on_a_structural_error(errors, status, hard):
+    from fairifier.graph.nodes import OrchestrateNode
+
+    node = object.__new__(OrchestrateNode)
+    state = {"entity_plan_validation": {"passed": not errors, "errors": errors}, "entity_plan": {}}
+    node._trace_entity_planner(state)
+    assert state["workflow_trace"][-1]["status"] == status
+    node._continue_with_best_entity_plan(state)
+    assert bool(state.get("entity_plan_hard_gate_failed")) is hard
