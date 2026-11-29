@@ -88,11 +88,14 @@ def main() -> int:
                 record = json.loads(line)
                 records.setdefault(record["instance_id"], []).append(record)
     done = [i for i in ids if any(r["exit"] == 0 for r in records.get(i, []))]
-    skipped = [i for i in ids if i not in done and any(r["exit"] == "skipped" for r in records.get(i, []))]
+    live = live_papers(args.out.resolve())
+    # A set-aside paper that was started again is back in the batch: it counts
+    # in the total and shows its progress until it finishes.
+    skipped = [i for i in ids if i not in done and i not in live
+               and any(r["exit"] == "skipped" for r in records.get(i, []))]
     minutes = [next(r["minutes"] for r in records[i] if r["exit"] == 0) for i in done]
 
     running = []
-    live = live_papers(args.out.resolve())
     for i in ids:
         # A paper counts as running only while its process exists: a queue that fails
         # fast while a service is down also rewrites logs, but starts nothing.
