@@ -2086,10 +2086,15 @@ class OrchestrateNode:
     def _trace_entity_planner(self, state: FAIRifierState) -> None:
         try:
             contract = evaluate_completion_contract("EntityStructurePlanner", state)
+            # Only a structural error fails the gate. Rejected individual records
+            # are dropped and the plan is used, so those runs need review only.
+            status = "executed"
+            if not contract["passed"]:
+                status = "gate_failed" if self._entity_plan_blocking_errors(state) else "review_required"
             record_node_trace(
                 state,
                 "EntityStructurePlanner",
-                status="executed" if contract["passed"] else "gate_failed",
+                status=status,
                 contract_passed=contract["passed"],
                 contract_issues=contract["issues"] or None,
                 entity_counts={
@@ -2120,7 +2125,15 @@ class OrchestrateNode:
             (state.get("entity_plan_validation") or {}).get("errors"),
         )
         state["needs_human_review"] = True
-        state["entity_plan_hard_gate_failed"] = True
+        state["entity_plan_hard_gate_failed"] = bool(self._entity_plan_blocking_errors(state))
+
+    @staticmethod
+    def _entity_plan_blocking_errors(state: FAIRifierState) -> List[str]:
+        from ..agents.entity_structure_planner import EntityStructurePlannerAgent
+
+        return EntityStructurePlannerAgent._blocking_plan_errors(
+            (state.get("entity_plan_validation") or {}).get("errors") or []
+        )
 
     def _compile_fill_tasks(self, state: FAIRifierState) -> None:
         """Compile the entity x field cell list from the current entity plan."""
