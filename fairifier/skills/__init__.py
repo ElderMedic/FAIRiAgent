@@ -155,6 +155,84 @@ def _parse_yaml_frontmatter(raw: str) -> Dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
+def _strip_frontmatter(raw: str) -> str:
+    if not raw.lstrip().startswith("---"):
+        return raw.strip()
+    parts = raw.split("---", 2)
+    return parts[2].strip() if len(parts) == 3 else raw.strip()
+
+
+def _applies_to(meta: Dict[str, Any]) -> set[str]:
+    value = meta.get("applies_to")
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return set()
+    return {str(item).strip().lower() for item in value if str(item).strip()}
+
+
+def skill_guidance_for_stage(stage: str, *roots: Path, max_chars: int = 8000) -> str:
+    """Skill text a non-agentic pipeline stage must see in its prompt.
+
+    deepagents inner loops discover skills through ``/workspace/skills_catalog.md``.
+    Single-call stages (entity planner, value mapper, record review) cannot open
+    files, so a skill opts in per markdown file with frontmatter
+    ``applies_to: [planner, mapper, record_review]``.  Files without that key are
+    never injected, so skills written for the catalog keep their old behaviour.
+    Each pack's ``SKILL.md`` comes before its sibling files; the result is capped.
+    """
+    stage = stage.strip().lower()
+    if not stage or not roots:
+        return ""
+    chosen: List[Tuple[Tuple[str, int, str], str]] = []
+    for vpath, path in _merge_skill_pack_paths(roots).items():
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if stage not in _applies_to(_parse_yaml_frontmatter(raw)):
+            continue
+        body = _strip_frontmatter(raw)
+        if body:
+            pack = vpath.rsplit("/", 1)[0]
+            chosen.append(((pack, 0 if path.name == "SKILL.md" else 1, vpath), f"[{vpath}]\n{body}"))
+    if not chosen:
+        return ""
+    text = "\n\n".join(body for _key, body in sorted(chosen))
+    if len(text) > max_chars:
+        logger.warning(
+            "Skill guidance for %s truncated from %d to %d characters", stage, len(text), max_chars
+        )
+        text = text[:max_chars].rstrip() + "\n[guidance truncated]"
+    return text
+
+
+_STAGE_GUIDANCE_LEAD = {
+    "planner": (
+        "Curation guidance from matched skills. It states how curators of this kind of study "
+        "define entities. Where it conflicts with the generic grain rules above, follow the "
+        "guidance unless the source evidence contradicts it."
+    ),
+    "mapper": (
+        "Curation conventions from matched skills. Apply them when choosing and formatting "
+        "values; they never replace source evidence."
+    ),
+    "record_review": (
+        "Curation conventions from matched skills. Apply them when choosing and formatting "
+        "values; they never replace source evidence."
+    ),
+}
+
+
+def stage_guidance_section(stage: str, *roots: Path, max_chars: int = 8000) -> str:
+    """Prompt block for ``stage`` (empty when no skill opts in)."""
+    body = skill_guidance_for_stage(stage, *roots, max_chars=max_chars)
+    if not body:
+        return ""
+    lead = _STAGE_GUIDANCE_LEAD.get(stage.strip().lower(), "Curation guidance from matched skills.")
+    return f"{lead}\n\n{body}"
+
+
 def iter_skill_catalog_rows(*roots: Path) -> List[Tuple[str, Dict[str, Any]]]:
     """(virtual_path, frontmatter_meta) for each skill entrypoint, sorted by path."""
     if not roots:

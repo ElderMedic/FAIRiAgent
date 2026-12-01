@@ -22,6 +22,7 @@ from .response_models import (
 )
 from ..models import FAIRifierState
 from ..services.fairds_api_parser import FAIRDSAPIParser
+from ..skills import stage_guidance_section
 from ..utils.document_text import normalize_source_evidence_text, read_document_text
 from ..utils.entity_plan import (
     decross_unconfirmed_groups,
@@ -934,6 +935,12 @@ class EntityStructurePlannerAgent(BaseAgent):
             -len(errors),
         )
 
+    @staticmethod
+    def _skill_guidance() -> str:
+        """Skill text opted in for the planner, framed as its own prompt section."""
+        section = stage_guidance_section("planner", *config.skill_roots)
+        return f"\n{section}\n" if section else ""
+
     def _prompt(
         self,
         state: FAIRifierState,
@@ -984,6 +991,7 @@ class EntityStructurePlannerAgent(BaseAgent):
                 + "\n- ".join(shown)
                 + (f"\n- {omitted} further issues were omitted; fix the same patterns." if omitted else "")
             )
+        guidance = self._skill_guidance()
         return f"""
 You are the structure-planning stage of FAIRiAgent. Determine the ISA entity
 matrix before any metadata values are filled. This is a scientific data-model
@@ -1285,7 +1293,7 @@ Use one short source-supported statement per string, or an empty list.
   "reported_materials": [], "reported_assays": [],
   "design_summary": [], "unresolved_ambiguities": [], "confidence": 0.85
 }}
-
+{guidance}
 Parsed document information:
 {json.dumps(document_info, indent=2, ensure_ascii=False)}
 
@@ -1601,7 +1609,7 @@ Rules:
 6. For source_extension, field_name must be null; code derives the stable label
    from the exact source header. For fairds_mapping, copy field_name exactly from
    the live catalog below.
-
+{self._skill_guidance()}
 Authoritative record plans:
 {json.dumps(record_plans, indent=2, ensure_ascii=False)}
 

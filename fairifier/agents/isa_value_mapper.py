@@ -86,7 +86,7 @@ from ..utils.record_value_resolution import (
     record_group_values,
 )
 from ..tools.isa_structure_tools import create_isa_structure_tools
-from ..skills import load_skill_files, skills_catalog_seed_files
+from ..skills import load_skill_files, skills_catalog_seed_files, stage_guidance_section
 
 # Maximum evidence candidates to surface per field in the seed file.
 _MAX_EVIDENCE_CANDIDATES_PER_FIELD = 5
@@ -1707,6 +1707,7 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
             if compact else "Complete source document:\n" + document_text
         )
         system_prompt = COMPACT_RESOLUTION_SYSTEM_PROMPT if compact else RESOLUTION_SYSTEM_PROMPT
+        review_guidance = stage_guidance_section("record_review", *config.skill_roots)
 
         async def review_level(level: str, columns: List[str]):
             rows = matrix[level]["rows"]
@@ -1774,6 +1775,9 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
                             "Reviewer feedback to address for these cells (accept a value only "
                             "with source support as required below): " + note + "\n\n" + prompt
                         )
+                    if review_guidance:
+                        # After the stable source prefix, so the shared cache prefix is unchanged.
+                        prompt = review_guidance + "\n\n" + prompt
                     if (compact or getattr(config, "full_source_context", True)) and document_text:
                         # Same stable prefix for every review call of this paper.
                         prompt = source_prefix + "\n\n" + prompt
@@ -3103,6 +3107,9 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
             )
         if planner_instruction:
             user_parts.append(f"Planner instruction: {planner_instruction}")
+        mapper_guidance = stage_guidance_section("mapper", *config.skill_roots)
+        if mapper_guidance:
+            user_parts.append(mapper_guidance)
 
         user_prompt = "\n\n".join(user_parts)
 
