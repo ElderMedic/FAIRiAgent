@@ -372,6 +372,70 @@ def test_infer_source_role_recognizes_metadata_table_from_sheet_semantics():
     )
 
 
+_SAMPLE_TABLE_COLUMNS = [
+    "*sample_name", "biosample number", "isolation_source", "*collection_date",
+    "Cohort", "host_sex",
+]
+
+
+def test_supplement_named_sample_table_is_still_a_metadata_table():
+    # "Suppl" in the file name says where the table was published, not what it holds.
+    assert (
+        infer_source_role(
+            "study_SupplTable1.csv",
+            "table",
+            table_names=["study_SupplTable1"],
+            table_columns=_SAMPLE_TABLE_COLUMNS,
+        )
+        == "metadata_table"
+    )
+
+
+def test_supplement_table_without_record_id_header_stays_supplement():
+    barcode_columns = ["Well Position", "Name", "Barcode", "F5", "i5", "N5"]
+    assert (
+        infer_source_role(
+            "study_SupplTable2.csv", "table", table_columns=barcode_columns
+        )
+        == "supplement"
+    )
+    # Per-sample columns of an expression matrix are not a record identifier.
+    assert (
+        infer_source_role(
+            "tpm.xlsx", "table", table_columns=["gene", "sample_1", "sample_2", "sample_3"]
+        )
+        == "table"
+    )
+    # Without header evidence the filename rule is unchanged.
+    assert infer_source_role("study_SupplTable1.csv", "table") == "supplement"
+
+
+def test_table_columns_of_uses_declared_columns_then_first_row_keys():
+    from fairifier.services.source_workspace import table_columns_of
+
+    assert table_columns_of(
+        [{"columns": ["a", "b"]}, {"rows": [{"c": 1, "d": 2}]}, "not a table"]
+    ) == ["a", "b", "c", "d"]
+    assert table_columns_of(None) == []
+
+
+def test_bundle_without_main_manuscript_gets_an_explicit_warning():
+    from fairifier.services.source_workspace import missing_main_manuscript_warning
+
+    warning = missing_main_manuscript_warning(
+        {"si_figures_SupplFigures.pdf": "supplement", "si_table.csv": "metadata_table"}
+    )
+    assert warning and "No main manuscript" in warning
+    assert "si_table.csv" in warning
+    assert (
+        missing_main_manuscript_warning(
+            {"paper.pdf": "main_manuscript", "si.pdf": "supplement"}
+        )
+        is None
+    )
+    assert missing_main_manuscript_warning({}) is None
+
+
 def test_infer_source_role_recognizes_semantic_supplement_without_filename_hint():
     content = (
         "# Online resources for Example Study\n\n"
