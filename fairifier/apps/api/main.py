@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+
+from fairifier import __version__ as fairifier_version
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,7 +23,7 @@ DB_PATH = DB_DIR / "projects.db"
 
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
-API_VERSION = "2.0.1"
+API_VERSION = fairifier_version
 
 
 def _resolve_frontend_file(

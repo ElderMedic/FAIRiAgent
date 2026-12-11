@@ -4,13 +4,30 @@
 
 ### Planned / in progress
 
-- End-to-end 3/6-document LLM re-evaluation after ISA single-projection sync
-  (offline replay on frozen artifacts showed compile is largely a no-op; metric
-  gains require a fresh workflow run).
 - FAIR-DS `/api/upload` as the external compatibility gate once structural
   quality is stable.
 
-## [3.0.0] - 2026-12-11 – Reported-record planning, table evidence and fact-level scoring
+## [3.0.1] - 2026-12-11 – Documentation and package metadata for the 3.0 workflow
+
+### Changed
+
+- The web API reports the package version instead of a fixed version string.
+- `pandas` is declared as a dependency, since spreadsheet inputs are read with
+  it. The package metadata lists the project contributors as authors.
+
+### Documentation
+
+- The README, quickstart, architecture and source-workspace guides describe
+  the 3.0 workflow: entity-structure and record planning with a review step,
+  value mapping from source-table cells, value normalization, and the output
+  folder layout (`deliverables/`, `reports/`, `logs/`).
+- The configuration, LLM integration and API guides list the current
+  environment variables, defaults, provider aliases and routes, and
+  `env.example` includes the planning, mapping and review settings.
+- The evaluation, testing, LangSmith and LangGraph Studio guides use the
+  current node names, report paths and commands.
+
+## [3.0.0] - 2026-12-11 – Reported-record planning and table evidence
 
 ### Added
 
@@ -29,12 +46,8 @@
   dates, units, missing-value terms and ontology labels (OLS4 candidates).
 - The planner takes the BioProject that a data-deposit statement assigns to the
   investigation.
-- FAIRiBench scores a run against reference facts in three layers, scores a
-  paper's final result rather than an earlier attempt, and reports field
+- `evaluation/scripts/score_catalogue_completeness.py` reports field
   completeness over catalogue fields as well as over all fields.
-- The evaluation batch runner takes any manifest, resumes across service
-  outages, reruns a paper that lost its model mid-run, lets two runners share an
-  output folder, can set a paper aside on purpose, and shows progress.
 
 ### Changed
 
@@ -90,7 +103,6 @@
   temporary 93-field PETase package. Its canonical home is the public
   `fairds-metadata` repository. It is injected only when
   `FAIRIFIER_LOCAL_PACKAGE_PATHS` points at it.
-- The dataset README describes the current 56-document collection.
 
 ### Fixed
 
@@ -121,8 +133,7 @@
   usage or pricing is `insufficient_data`.
 - Provider-safe reasoning controls and persisted LLM usage provenance.
 - Evaluation harness contracts for benchmark v2, model cards, and
-  publication-oriented score reports. Campaign scores, dashboards, and
-  collaborator ground truth stay local and are not part of this release.
+  publication-oriented score reports.
 
 ### Changed
 
@@ -811,6 +822,8 @@ python run_fairifier.py process document.pdf
 
 ## Version History
 
+- **v3.0.1** (2026-12-11): Documentation and package metadata for the 3.0 workflow
+- **v3.0.0** (2026-12-11): Reported-record planning and table evidence
 - **v2.3.1** (2026-10-21): Reviewable entity plans, quantity scoring, temporary PETase package injection
 - **v2.3.0** (2026-09-23): Entity structure planning and benchmark v2
 - **v2.2.1** (2026-07-28): Docker / local quickstart shipping readiness

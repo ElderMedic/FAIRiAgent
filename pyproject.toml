@@ -4,9 +4,9 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
 name = "fairifier"
-version = "3.0.0"
+version = "3.0.1"
 description = "FAIRifier Agentic Framework for automated FAIR metadata generation"
-authors = ["Your Name <your.email@example.com>"]
+authors = ["FAIRiAgent contributors"]
 readme = "README.md"
 packages = [{include = "fairifier"}]
 
@@ -30,7 +30,8 @@ pyshacl = ">=0.25.0"
 # Web framework
 fastapi = ">=0.104.0,<0.118"
 uvicorn = ">=0.24.0"
-# Excel post-processing
+# Excel input and post-processing
+pandas = ">=2.0.0"
 openpyxl = ">=3.1.0"
 # Utilities
 pydantic = ">=2.5.0"

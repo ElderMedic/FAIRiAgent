@@ -54,6 +54,7 @@ from ..services.runner import run_workflow_task
 from ..storage.base import ProjectStore
 from ..system_metrics import collect_resource_metrics_with_gpu
 from fairifier.utils.run_control import set_run_stop_requested
+from fairifier import __version__ as fairifier_version
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ async def _gather_project_uploads(
                 uploaded.append(part)
     return uploaded
 
-API_VERSION = "2.0.1"
+API_VERSION = fairifier_version
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_OLLAMA_PROVIDER = "ollama"
 DEFAULT_OLLAMA_MODEL = "qwen3:8b"
