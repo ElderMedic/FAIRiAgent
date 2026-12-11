@@ -8,7 +8,10 @@ import pytest
 from fairifier.agents import entity_structure_planner as planner_module
 from fairifier.agents.entity_structure_planner import EntityStructurePlannerAgent
 from fairifier.agents.response_models import EntityDesignClaimsResponse
-from fairifier.utils.entity_plan import materialize_entity_claims
+from fairifier.utils.entity_plan import (
+    materialize_entity_claims,
+    project_matrix_onto_entity_plan,
+)
 
 
 MATERIAL_DEFINITION = (
@@ -172,6 +175,89 @@ def test_schema_delivery_preserves_factorial_and_source_evidence_constraints(pla
     assert "every combination was run" in prompt
     assert "external_identifier" in prompt and "source explicitly supplies that identifier" in prompt
     assert "absence of reuse evidence does not establish distinct material" in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source_suffix, existing_id, expected_id",
+    [
+        (
+            "The raw sequencing datasets and the sequence data have been deposited "
+            "in NCBI under the BioProject ID PRJNA123456 and SRA accession SRP123456.",
+            None,
+            "PRJNA123456",
+        ),
+        (
+            "The raw data were deposited under the BioProject ID PRJNA123456.",
+            "PROJECT-A",
+            "PROJECT-A",
+        ),
+        (
+            "The raw data were deposited under the BioProject ID PRJNA123456 "
+            "and PRJNA789012.",
+            None,
+            "investigation_001",
+        ),
+        (
+            "For comparison we reanalyzed previously published data from BioProject ID PRJNA123456.",
+            None,
+            "investigation_001",
+        ),
+        (
+            "The raw data were not deposited under the BioProject ID PRJNA123456.",
+            None,
+            "investigation_001",
+        ),
+        ("No repository accession is given.", None, "investigation_001"),
+    ],
+)
+async def test_planner_exports_focal_bioproject_and_preserves_links(
+    planner_context, monkeypatch, source_suffix, existing_id, expected_id,
+):
+    planner, state = planner_context
+    state["document_content"] = (
+        "Two specimens were measured.\n\n# Data Records\n\n" + source_suffix
+    )
+    planner.llm_helper = MagicMock()
+    planner.logger = MagicMock()
+    monkeypatch.setattr(planner, "log_execution", lambda *args: None)
+    monkeypatch.setattr(planner, "update_confidence", lambda *args: None)
+
+    async def model(helper, messages, schema_model, **kwargs):
+        if schema_model is not EntityDesignClaimsResponse:
+            return None
+        return EntityDesignClaimsResponse.model_validate({
+            "investigations": [{
+                "row_id": "investigation_001", "label": "Specimen measurements",
+                "external_identifier": existing_id, "evidence": "Two specimens were measured.",
+            }],
+            "studies": [{
+                "row_id": "study_001", "label": "Measurements",
+                "parent_row_id": "investigation_001", "evidence": "Two specimens were measured.",
+            }],
+            "design_groups": [{
+                "group_id": "branch_a", "label": "Measurements", "study_row_id": "study_001",
+                "evidence": "Two specimens were measured.",
+                "dimensions": [{
+                    "name": "specimen", "level_count": 2, "origin": "derived",
+                    "semantic_role": "sample_replicate",
+                    "applies_to": ["sample", "assay"],
+                }],
+            }],
+        })
+
+    monkeypatch.setattr(planner_module, "invoke_structured_output", model)
+    result = await planner.execute(state)
+    assert result["entity_plan_validation"]["passed"] is True, result["entity_plan_validation"]
+    plan = result["entity_plan"]
+    assert plan["levels"][0]["entities"][0]["row_id"] == "investigation_001"
+    assert plan["levels"][1]["entities"][0]["parent_row_id"] == "investigation_001"
+    matrix = project_matrix_onto_entity_plan({}, plan)
+    assert matrix["investigation"]["rows"][0]["investigation identifier"] == expected_id
+    assert matrix["study"]["rows"][0]["investigation identifier"] == expected_id
+    assert matrix["study"]["rows"][0]["study identifier"] == "study_001"
+    if expected_id == "PRJNA123456":
+        assert source_suffix in plan["levels"][0]["evidence"]
 
 
 def test_planner_prompt_explains_unknown_counts_and_string_summary_items(planner_context):

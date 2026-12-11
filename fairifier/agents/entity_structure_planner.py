@@ -62,6 +62,18 @@ from ..utils.fairds_value_contracts import (
 MAX_UNCONFIRMED_CROSSED_ROWS = 48
 PHYSICAL_RELATION_AUDIT_VERSION = 1
 
+_BIOPROJECT_ACCESSION = re.compile(r"\bPRJ(?:NA|EB|DB)\d+\b", re.IGNORECASE)
+_DATA_DEPOSIT = re.compile(
+    r"^(?:the |our )?(?:[\w-]+ ){0,6}(?:data|datasets?|reads|sequences|assemblies)\b"
+    r"[^.!?]*?\b(?:(?:have|has) been|were|was|are|is) (?:deposited|submitted|archived)\b"
+    r"[^.!?]*?\bunder (?:the )?bioproject(?: (?:id|accession)(?: number)?)?\s*[:=]?\s*"
+    rf"(?P<accession>{_BIOPROJECT_ACCESSION.pattern})",
+    re.IGNORECASE,
+)
+_CONTEXTUAL_DEPOSIT = re.compile(
+    r"\b(?:previous|prior|reused|published|comparison|external)\b", re.IGNORECASE
+)
+
 _SCHEMA_SOURCE_RULES = """
 Schema defines record roles and allowed values; source defines actual identities,
 counts, and relationships. Read the selected field definitions and value contracts
@@ -74,6 +86,35 @@ distinct physical inputs, keep the physical relation unknown and record the
 ambiguity for review. Do not infer a physical entity or link from a field name,
 an allowed category, or a schema example.
 """.strip()
+
+
+def _assign_deposited_bioproject(plan: Dict[str, Any], source_text: str) -> None:
+    """Fill an unnamed investigation from an unambiguous data deposit statement."""
+    for level in plan.get("levels") or []:
+        if level["level"] == "investigation":
+            break
+    else:
+        return
+    entities = level["entities"]
+    if len(entities) != 1 or entities[0].get("external_identifier"):
+        return
+    accessions = {value.upper() for value in _BIOPROJECT_ACCESSION.findall(source_text)}
+    if len(accessions) != 1:
+        return
+
+    for section in re.split(r"(?m)^[ \t]*#{1,6}[ \t]+", source_text)[1:]:
+        heading, _, body = section.partition("\n")
+        if heading.strip().casefold() not in {"data records", "data availability"}:
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+|\n\s*\n", body.strip())
+        for sentence in sentences:
+            if _CONTEXTUAL_DEPOSIT.search(sentence):
+                continue
+            match = _DATA_DEPOSIT.match(" ".join(sentence.split()))
+            if match:
+                entities[0]["external_identifier"] = match["accession"]
+                level["evidence"] = list(dict.fromkeys([*level["evidence"], sentence]))
+                return
 
 
 def _quote_in_source(quote: Any, source_text: str | None) -> bool:
@@ -1060,8 +1101,15 @@ Hard rules:
    constant does not multiply the row count, but omitting it would leave a
    source-supported workbook column blank. Audit every group's evidence for
    these constant conditions before returning.
-4. Root row_id values are stable internal identifiers only. external_identifier
-   must be null unless the source explicitly supplies that identifier.
+4. Root row_id values are stable internal identifiers only. Preserve an
+   established project identifier for the same entity if supplied in the inputs.
+   Otherwise, copy the exact source-reported identifier into external_identifier
+   and quote the statement linking it to this entity in evidence. For example,
+   an accession explicitly assigned to this investigation's BioProject belongs
+   on the investigation. Check Data Records and Data Availability for identifiers.
+   external_identifier must be null unless the source explicitly supplies that identifier.
+   Leave it null if several candidates are ambiguous. A citation, a reused dataset,
+   or an identifier for a different ISA level does not identify this entity.
 5. applies_to is a subset of observationunit, sample, assay. Parent dimensions
    must be a subset of child dimensions so every child has exactly one parent.
    Also classify every dimension with semantic_role. Use
@@ -3058,6 +3106,7 @@ Authoritative table profiles with value distributions and example rows:
                 plan, claims.get("reported_assays") or [], planning_knowledge, source_text,
                 materials=claims.get("reported_materials") or [],
             )
+            _assign_deposited_bioproject(plan, source_text)
             errors = self._plan_errors(plan, source_text=source_text)
             # The scope audit may repair a draft, but a disagreement or an
             # out-of-contract scope is not evidence that the materialized
