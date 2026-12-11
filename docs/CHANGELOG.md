@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+### Planned / in progress
+
+- End-to-end 3/6-document LLM re-evaluation after ISA single-projection sync
+  (offline replay on frozen artifacts showed compile is largely a no-op; metric
+  gains require a fresh workflow run).
+- FAIR-DS `/api/upload` as the external compatibility gate once structural
+  quality is stable.
+
+## [3.0.0] - 2026-12-11 – Reported-record planning, table evidence and fact-level scoring
+
+### Added
+
+- The planner plans the materials and results a paper reports as records, under
+  an independent review step. The value mapper then resolves each record's
+  values record by record against the cells of the source tables.
+- Paper tables are rendered as header-labelled rows. Pivoted tables, time-point
+  sub-headers, units written in a row label or a column header, and column
+  names with LaTeX markup are read, and a result is repeated over the material
+  columns of a pivoted table.
+- A sample table is classified as a metadata table by its header, and the run
+  warns when no main manuscript is given. Record tables are matched by name
+  regardless of case and extension.
+- A skill file can opt into the planner, mapper and record-review prompts.
+- Plan values copied from source tables are normalized with checked rules for
+  dates, units, missing-value terms and ontology labels (OLS4 candidates).
+- The planner takes the BioProject that a data-deposit statement assigns to the
+  investigation.
+- FAIRiBench scores a run against reference facts in three layers, scores a
+  paper's final result rather than an earlier attempt, and reports field
+  completeness over catalogue fields as well as over all fields.
+- The evaluation batch runner takes any manifest, resumes across service
+  outages, reruns a paper that lost its model mid-run, lets two runners share an
+  output folder, can set a paper aside on purpose, and shows progress.
+
 ### Changed
 
 - Entity-plan retries repair only the objects named by the current validation
@@ -14,14 +48,19 @@
 - An HTML table cell whose unit is only in the column header stays grounded.
   An LLM service failure during mapping fails the workflow instead of saving
   a workbook with blank result columns and exit 0.
+- Truncated JSON from the model is salvaged, and a retry that makes the answer
+  worse is stopped.
+- The legacy evaluators match values as quantities.
+- FastAPI is pinned below 0.118, and the bundled C++ runtime is loaded first.
 
-### Planned / in progress
+### Fixed
 
-- End-to-end 3/6-document LLM re-evaluation after ISA single-projection sync
-  (offline replay on frozen artifacts showed compile is largely a no-op; metric
-  gains require a fresh workflow run).
-- FAIR-DS `/api/upload` as the external compatibility gate once structural
-  quality is stable.
+- The planner no longer expands unreported screening counts into assay rows,
+  keeps approved records when the reviewer answers for an unknown id, and snaps
+  a retyped result quote back to its source passage.
+- Untested factor crosses are split, and only structural errors gate a plan.
+- A Greek letter written as math is read as its Unicode letter.
+- Supplementary measurement tables stay in the section evidence.
 
 ## [2.3.1] - 2026-10-21 – Reviewable entity plans and quantity scoring
 
