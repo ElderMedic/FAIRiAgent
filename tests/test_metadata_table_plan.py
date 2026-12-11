@@ -304,6 +304,17 @@ def test_dataset_mentions_ignore_boilerplate_cell_values(tmp_path):
     assert [item["applied_filters"][0]["value"] for item in profiles] == ["study-1"]
 
 
+def test_dataset_mentions_ignore_plain_words_matching_cell_values(tmp_path):
+    workspace, _ = _workspace(tmp_path, _raw_rows())
+
+    profiles = metadata_table_profiles_for_document_datasets(
+        workspace,
+        ["control samples generated in this work"],
+    )
+
+    assert profiles == []
+
+
 def test_keeps_real_physical_headers(tmp_path):
     workspace, table_path = _workspace(
         tmp_path,
@@ -620,6 +631,65 @@ def test_materializes_standard_mappings_and_source_extensions_not_in_description
     ]
     assert plan["source_extension_fields"][0]["field_name"] == "read count"
     assert plan["source_coverage"]["complete"] is True
+
+
+def _animal_rows(second_sex="female"):
+    return [
+        {"sample": "s1", "project": "study-1", "run": "r1", "animal": "A", "sex": "female"},
+        {"sample": "s2", "project": "study-1", "run": "r2", "animal": "A", "sex": second_sex},
+        {"sample": "s3", "project": "study-1", "run": "r3", "animal": "B", "sex": "male"},
+    ]
+
+
+def _animal_plan():
+    return {
+        **_record_plan(),
+        "sample_identifier_column": "sample",
+        "observation_unit_columns": ["animal"],
+        "expected_observation_unit_count": 2,
+        "expected_sample_count": 3,
+        "expected_assay_count": 3,
+        "description_columns": [],
+        "column_mappings": [
+            {"column": "sex", "level": "observationunit", "field_name": "host sex"}
+        ],
+    }
+
+
+def test_unit_level_column_constant_within_each_unit_is_a_unit_attribute(tmp_path):
+    workspace, _ = _workspace(tmp_path, _animal_rows())
+
+    plan, errors = materialize_record_table_plans(
+        [_animal_plan()],
+        workspace=workspace,
+        root_levels=_root_levels(),
+        field_catalog={"observationunit": ["host sex"]},
+    )
+
+    assert errors == []
+    levels = {item["level"]: item for item in plan["levels"]}
+    units = levels["observationunit"]["entities"]
+    assert len(units) == 2
+    sex = {
+        unit["label"]: [
+            attr["value"] for attr in unit["attributes"] if attr["field_name"] == "host sex"
+        ]
+        for unit in units
+    }
+    assert sex == {"A": ["female"], "B": ["male"]}
+
+
+def test_unit_level_column_that_varies_within_a_unit_is_rejected(tmp_path):
+    workspace, _ = _workspace(tmp_path, _animal_rows(second_sex="male"))
+
+    plan, errors = materialize_record_table_plans(
+        [_animal_plan()],
+        workspace=workspace,
+        root_levels=_root_levels(),
+        field_catalog={"observationunit": ["host sex"]},
+    )
+
+    assert any("['sex'] whose values differ within one observation unit" in e for e in errors)
 
 
 def test_reports_unmapped_source_columns_in_coverage_ledger(tmp_path):

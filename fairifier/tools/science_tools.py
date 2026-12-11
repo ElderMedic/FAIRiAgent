@@ -171,6 +171,57 @@ def _safe_get_json(
         return False, None, str(exc)
 
 
+def lookup_ontology_label(label: str, prefix: str) -> tuple[str, str] | None:
+    """Return (OLS label, CURIE) for a term whose label or synonym is ``label``.
+
+    Only an exact, case-insensitive label or exact-synonym match counts. A
+    term that the ontology ``prefix`` imports (e.g. an UBERON term in ENVO)
+    keeps its own CURIE. Returns ``None`` when there is no such term or OLS4
+    is down.
+    """
+    wanted = " ".join(str(label or "").casefold().split())
+    prefix = str(prefix or "").strip()
+    if not wanted or not prefix:
+        return None
+    success, payload, _ = _safe_get_json(
+        "https://www.ebi.ac.uk/ols4/api/search",
+        params={
+            "q": label,
+            "ontology": prefix.lower(),
+            "exact": "true",
+            "queryFields": "label,synonym",
+            "rows": 10,
+        },
+    )
+    if not success or not isinstance(payload, dict):
+        return None
+    docs = [doc for doc in payload.get("response", {}).get("docs", []) or []
+            if isinstance(doc, dict) and doc.get("obo_id")]
+    docs.sort(key=lambda doc: not str(doc["obo_id"]).upper().startswith(prefix.upper() + ":"))
+    for doc in docs:
+        names = [doc.get("label"), *(doc.get("exact_synonyms") or [])]
+        if any(" ".join(str(name or "").casefold().split()) == wanted for name in names):
+            return str(doc.get("label") or label), str(doc["obo_id"])
+    return None
+
+
+def search_ontology_candidates(text: str, prefix: str, rows: int = 5) -> list[tuple[str, str]]:
+    """Return up to ``rows`` (label, CURIE) OLS4 search hits for ``text`` in ``prefix``."""
+    if not str(text or "").strip() or not str(prefix or "").strip():
+        return []
+    success, payload, _ = _safe_get_json(
+        "https://www.ebi.ac.uk/ols4/api/search",
+        params={"q": text, "ontology": prefix.lower(), "rows": rows},
+    )
+    if not success or not isinstance(payload, dict):
+        return []
+    return [
+        (str(doc.get("label")), str(doc.get("obo_id")))
+        for doc in payload.get("response", {}).get("docs", []) or []
+        if isinstance(doc, dict) and doc.get("label") and doc.get("obo_id")
+    ]
+
+
 def create_science_tools(
     *,
     cache_store: Dict[str, Any] | None = None,

@@ -4267,6 +4267,17 @@ def test_material_inventory_adds_only_unrepresented_materials():
     ]
 
 
+def test_material_inventory_is_not_added_when_a_record_table_covers_the_study():
+    claims = {
+        "studies": [{"row_id": "study_001"}],
+        "record_table_plans": [{"table_name": "samples", "covers_complete_focal_study": True}],
+        "reported_materials": [{"record_id": "s1", "source_subject": "BhrPETase", "label": "BhrPETase"}],
+    }
+    inventory = [{"name": "F243A", "role": "enzyme_or_protein"}]
+    merged = EntityStructurePlannerAgent._with_material_inventory(claims, inventory)
+    assert [r["record_id"] for r in merged["reported_materials"]] == ["s1"]
+
+
 def test_study_level_material_gets_its_own_preparation_and_aliases_count_as_represented():
     claims = {
         "studies": [{"row_id": "study_001"}],

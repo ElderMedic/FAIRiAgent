@@ -72,7 +72,14 @@ _DATASET_MENTION_STOPWORDS = frozenset(
 
 def _dataset_identifier_token(token: str) -> bool:
     normalized = token.casefold()
-    return len(normalized) >= 4 and normalized not in _DATASET_MENTION_STOPWORDS
+    # Dataset identifiers mix letters and digits; a plain word such as a
+    # sample-material term would otherwise select a table subset as "focal".
+    return (
+        len(normalized) >= 4
+        and normalized not in _DATASET_MENTION_STOPWORDS
+        and any(char.isdigit() for char in normalized)
+        and any(char.isalpha() for char in normalized)
+    )
 
 
 def _scalar_identifier(value: Any) -> bool:
@@ -1218,26 +1225,16 @@ def materialize_record_table_plans(
                 for message in fatal_derivation_errors
             )
             continue
-        invalid_observation_mappings = [
-            column
-            for level, column in [*valid_mappings, *extension_mappings]
-            if level == "observationunit" and column not in observation_columns
-        ]
-        invalid_observation_mappings.extend(
-            mapping["source_column"]
-            for (level, _), mapping in derived_mappings.items()
-            if level == "observationunit"
-            and not mapping.get("use_for_observation_unit_grouping")
-            and mapping["source_column"] not in observation_columns
-        )
-        if invalid_observation_mappings:
-            errors.append(
-                f"Record-table plan {source.get('source_id')}:"
-                f"{plan.get('table_name')} maps observation-unit columns "
-                f"{sorted(set(invalid_observation_mappings))} without using "
-                "them as observation-unit grouping dimensions."
+        # Observation-unit columns outside the grouping key are attributes of
+        # the unit (an animal's sex or breed).  They are checked for being
+        # constant within each unit once the grouping key is final, below.
+        observation_attribute_columns = list(
+            dict.fromkeys(
+                column
+                for level, column in [*valid_mappings, *extension_mappings]
+                if level == "observationunit" and column not in observation_columns
             )
-            continue
+        )
         group = _text(plan.get("group_column"))
         expected_observation_count = int(
             plan.get("expected_observation_unit_count") or 0
@@ -1304,6 +1301,61 @@ def materialize_record_table_plans(
                     f"source-declared {expected_observation_count} observation units."
                 )
                 continue
+
+        def observation_key_for(row: Mapping[str, Any]) -> tuple:
+            return (
+                _text(row.get(group)) if group else f"table_{plan_index:03d}",
+                tuple(_text(row.get(column)) for column in observation_columns),
+                tuple(
+                    _derived_value(row.get(mapping["source_column"]), mapping["rules"])
+                    if _matches_exact_filters(row, mapping.get("filters") or [])
+                    else ""
+                    for (level, _), mapping in derived_mappings.items()
+                    if level == "observationunit"
+                    and mapping.get("use_for_observation_unit_grouping")
+                ),
+            )
+
+        attribute_readers = [
+            (column, lambda row, column=column: _text(row.get(column)))
+            for column in observation_attribute_columns
+        ] + [
+            (
+                mapping["source_column"],
+                lambda row, mapping=mapping: (
+                    _derived_value(row.get(mapping["source_column"]), mapping["rules"])
+                    if _matches_exact_filters(row, mapping.get("filters") or [])
+                    else ""
+                ),
+            )
+            for (level, _), mapping in derived_mappings.items()
+            if level == "observationunit"
+            and not mapping.get("use_for_observation_unit_grouping")
+            and mapping["source_column"] not in observation_columns
+        ]
+        observation_attribute_values: Dict[tuple, Dict[str, str]] = {}
+        varying_attributes: List[str] = []
+        for column, read in attribute_readers:
+            for row in records:
+                value = read(row)
+                if not value:
+                    continue
+                unit_values = observation_attribute_values.setdefault(
+                    observation_key_for(row), {}
+                )
+                if unit_values.setdefault(column, value) != value:
+                    varying_attributes.append(column)
+                    break
+        if varying_attributes:
+            errors.append(
+                f"Record-table plan {source.get('source_id')}:"
+                f"{plan.get('table_name')} maps observation-unit columns "
+                f"{sorted(set(varying_attributes))} whose values differ within one "
+                f"observation unit grouped by {observation_columns}. Either the "
+                "grouping columns do not identify one unit, or these columns "
+                "belong to the sample level."
+            )
+            continue
         evidence = _text(plan.get("evidence")) or (
             "Exact records selected from metadata table "
             f"{source.get('path')}:{plan.get('table_name')}"
@@ -1412,21 +1464,8 @@ def materialize_record_table_plans(
                 continue
             seen_samples.add(sample_id)
             seen_assays.add(assay_id)
-            group_value = _text(row.get(group)) if group else f"table_{plan_index:03d}"
-            observation_values = tuple(_text(row.get(column)) for column in observation_columns)
-            derived_observation_values = tuple(
-                _derived_value(row.get(mapping["source_column"]), mapping["rules"])
-                if _matches_exact_filters(row, mapping.get("filters") or [])
-                else ""
-                for (level, _), mapping in derived_mappings.items()
-                if level == "observationunit"
-                and mapping.get("use_for_observation_unit_grouping")
-            )
-            observation_key = (
-                group_value,
-                observation_values,
-                derived_observation_values,
-            )
+            observation_key = observation_key_for(row)
+            group_value, observation_values, derived_observation_values = observation_key
             ou_row_id = observation_ids.get(observation_key)
             if ou_row_id is None:
                 ou_row_id = (
@@ -1450,6 +1489,23 @@ def materialize_record_table_plans(
                     for column, value in zip(observation_columns, observation_values)
                     if value
                 ]
+                unit_values = observation_attribute_values.get(observation_key, {})
+                ou_attributes.extend(
+                    {
+                        "dimension_name": column,
+                        "field_name": (
+                            valid_mappings.get(("observationunit", column))
+                            or (
+                                extension_mappings.get(("observationunit", column))
+                                or {}
+                            ).get("field_name")
+                        ),
+                        "value": unit_values[column],
+                        "origin": "explicit",
+                    }
+                    for column in observation_attribute_columns
+                    if unit_values.get(column)
+                )
                 ou_attributes.extend(
                     {
                         "dimension_name": mapping["source_column"],

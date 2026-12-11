@@ -64,7 +64,12 @@ from ..utils.fairds_value_contracts import (
     build_contract_index,
     canonicalize_value,
     contract_for,
+    convert_column_dates,
+    expects_ontology_terms,
     is_field_selector_contract,
+    is_insdc_missing_value,
+    normalize_field_name,
+    ontology_term_parts,
 )
 from ..utils.record_value_resolution import (
     RESOLUTION_SYSTEM_PROMPT,
@@ -585,6 +590,10 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
             tool_issues.extend(json.loads(batch_report).get("issues") or [])
 
         # ── Post-process: normalize, project entities, align columns ───
+        if entity_plan and repair_targets is None:
+            tool_issues.extend(await self._normalize_plan_attribute_values(
+                entity_plan, fields_by_level, value_contracts, document_text, state,
+            ))
         matrix = self._seed_missing_planned_levels(matrix, entity_plan)
         matrix = self._restore_high_confidence_shared_values(
             matrix,
@@ -1207,7 +1216,11 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
             for row in rows:
                 for field_name in list(row):
                     contract = contract_for(value_contracts, level, field_name)
-                    if not contract or _is_missing_cell(row.get(field_name)):
+                    if (
+                        not contract
+                        or _is_missing_cell(row.get(field_name))
+                        or is_insdc_missing_value(row.get(field_name))
+                    ):
                         continue
                     original = str(row.get(field_name) or "").strip()
                     canonical = canonicalize_value(original, contract)
@@ -1272,6 +1285,8 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
                     if not contract:
                         continue
                     source_value = str(attribute.get("value") or "").strip()
+                    if is_insdc_missing_value(source_value):
+                        continue
                     canonical = canonicalize_value(source_value, contract)
                     if canonical is not None:
                         attribute["value"] = canonical
@@ -1890,6 +1905,327 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
             issues.extend(level_issues)
         return matrix, issues
 
+    async def _normalize_plan_attribute_values(
+        self,
+        entity_plan: Dict[str, Any],
+        fields_by_level: Dict[str, List[Dict[str, Any]]],
+        value_contracts: Dict[tuple[str, str], Dict[str, Any]],
+        document_text: str,
+        state: FAIRifierState,
+    ) -> List[str]:
+        """Rewrite source-table values of the plan to their field conventions.
+
+        Plan attribute values are copied verbatim from source tables, and the
+        cell-level mapper never sees them. Per column, one LLM call proposes
+        rules for the distinct values (missing-value term, date format, unit,
+        value map). Code applies each rule and keeps a result only when it is
+        checkable: dates parse with one format for the whole column, a unit
+        has a source quote, ontology IDs come from OLS4, and the value passes
+        the FAIR-DS contract. The plan is changed in place, so projection,
+        evidence checks and the deliverable all see the same value.
+        """
+        from collections import Counter
+
+        from langchain_core.messages import HumanMessage
+
+        from ..tools.science_tools import lookup_ontology_label, search_ontology_candidates
+
+        definitions = {
+            (level, str(field.get("field_name") or "").strip().lower()): str(
+                field.get("definition") or ""
+            )
+            for level, fields in fields_by_level.items()
+            for field in fields
+            if isinstance(field, Mapping)
+        }
+        columns: Dict[tuple[str, str], Dict[str, Any]] = {}
+        for level_plan in entity_plan.get("levels") or []:
+            if not isinstance(level_plan, Mapping):
+                continue
+            level = str(level_plan.get("level") or "").strip().lower()
+            for entity in level_plan.get("entities") or []:
+                for attribute in (entity or {}).get("attributes") or []:
+                    if not isinstance(attribute, dict):
+                        continue
+                    field_name = str(attribute.get("field_name") or "").strip().lower()
+                    value = str(attribute.get("value") or "").strip()
+                    if (
+                        not field_name
+                        or not value
+                        or str(attribute.get("origin") or "").strip().lower() != "explicit"
+                    ):
+                        continue
+                    column = columns.setdefault(
+                        (level, field_name),
+                        {
+                            "values": Counter(),
+                            "attributes": [],
+                            "source_column": str(attribute.get("dimension_name") or ""),
+                        },
+                    )
+                    column["values"][value] += 1
+                    column["attributes"].append(attribute)
+
+        number = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
+        selected: Dict[tuple[str, str], Dict[str, Any]] = {}
+        for key, column in columns.items():
+            if key[1].endswith((" identifier", " name", " description")):
+                continue  # row identity and presentation text are not conventions
+            contract = contract_for(value_contracts, *key) or {}
+            definition = str(contract.get("definition") or definitions.get(key) or "")
+            values = list(column["values"])
+            present = [value for value in values if not is_insdc_missing_value(value)]
+            needs_contract = bool(contract) and any(
+                canonicalize_value(value, contract) is None for value in present
+            )
+            needs_missing_term = any(_is_missing_cell(value) for value in present)
+            needs_terms = expects_ontology_terms(definition) and any(
+                not all(curie for _, curie in ontology_term_parts(value))
+                for value in present
+                if not _is_missing_cell(value)
+            )
+            if not (needs_contract or needs_missing_term or needs_terms):
+                continue
+            numeric = [value for value in present if number.fullmatch(value)]
+            shown = [
+                value for value, _ in column["values"].most_common()
+                if value not in numeric
+            ][:40] + numeric[:8]
+            source_column = column["source_column"]
+            word = max(re.findall(r"[A-Za-z]{4,}", source_column) or [""], key=len)
+            context: List[str] = []
+            if word:
+                for match in re.finditer(re.escape(word), document_text, re.IGNORECASE):
+                    line_start = document_text.rfind("\n", 0, match.start()) + 1
+                    line_end = document_text.find("\n", match.end())
+                    line = document_text[line_start:line_end if line_end >= 0 else None]
+                    if line.count("|") >= 3 or line.count(",") >= 5 or line.count("\t") >= 3:
+                        continue  # a table row, not prose that explains the column
+                    start = max(0, match.start() - 150)
+                    context.append(" ".join(document_text[start:match.end() + 150].split()))
+                    if len(context) == 2:
+                        break
+            selected[key] = {
+                "level": key[0],
+                "field_name": key[1],
+                "definition": definition[:400],
+                "regex": str(contract.get("regex") or ""),
+                "example": str(contract.get("example") or ""),
+                "source_column": source_column,
+                "distinct_values": shown,
+                "numeric_values_not_shown": max(0, len(numeric) - 8),
+                "context": context,
+            }
+        if not selected:
+            return []
+
+        guidance = stage_guidance_section("mapper", *config.skill_roots)
+        instructions = (
+            "You normalize source-table values that were copied into an ISA metadata "
+            "sheet. For each column below, give rules that rewrite its distinct values "
+            "to the convention of its field. Change format and vocabulary only. Never "
+            "change the meaning of a value or invent one.\n"
+            "Per column, omit a rule that does not apply:\n"
+            "- missing: {source value: term} for placeholder values (not available, NA, "
+            "unknown, -). Term is one of: not provided, not applicable, not collected, "
+            "restricted access, or 'missing: <reason>'.\n"
+            "- date_format: a Python strptime format that reads every non-missing value, "
+            "when the field needs ISO dates (YYYY-MM-DD).\n"
+            "- unit and unit_evidence: when the field needs a unit and the values are "
+            "bare numbers, the unit and a verbatim quote from the context that states it.\n"
+            "- values: {source value: normalized value} for categorical values. For a "
+            "field that asks for ontology terms, write 'label [PREFIX:ID]' with the exact "
+            "term label of the ontology that the field names; join several terms with "
+            "'|'. IDs are checked against OLS afterwards.\n"
+            'Return JSON only: {"columns": [{"level": "", "field_name": "", "missing": {}, '
+            '"date_format": "", "unit": "", "unit_evidence": "", "values": {}}]}'
+        )
+        llm = self._get_mapping_llm(state)
+        rules: Dict[tuple[str, str], Mapping[str, Any]] = {}
+        specs = list(selected.values())
+        for start in range(0, len(specs), 6):
+            prompt = "\n\n".join(
+                part for part in (
+                    instructions,
+                    guidance,
+                    "Columns:\n" + json.dumps(specs[start:start + 6], ensure_ascii=False, indent=1),
+                ) if part
+            )
+            try:
+                with thinking_override(config.mapping_llm_thinking):
+                    response = await llm._call_llm(
+                        [HumanMessage(content=prompt)],
+                        operation_name="ISA Plan Value Normalization",
+                    )
+                parsed = safe_json_parse(getattr(response, "content", str(response)))
+            except Exception as exc:
+                logger.warning("Plan value normalization call failed: %s", exc)
+                continue
+            for item in (parsed or {}).get("columns") or [] if isinstance(parsed, Mapping) else []:
+                if isinstance(item, Mapping):
+                    key = (
+                        str(item.get("level") or "").strip().lower(),
+                        str(item.get("field_name") or "").strip().lower(),
+                    )
+                    if key in selected:
+                        rules[key] = item
+
+        verified_terms: Dict[tuple[str, str], Optional[tuple[str, str]]] = {}
+
+        async def verified(value: str) -> str:
+            parts = []
+            for label, curie in ontology_term_parts(value):
+                if not curie:
+                    parts.append(label)
+                    continue
+                lookup = (label.casefold(), curie.split(":", 1)[0])
+                if lookup not in verified_terms:
+                    verified_terms[lookup] = await asyncio.to_thread(
+                        lookup_ontology_label, label, lookup[1]
+                    )
+                hit = verified_terms[lookup]
+                parts.append(f"{hit[0]} [{hit[1]}]" if hit else label)
+            return "|".join(parts)
+
+        source = _source_norm(document_text).casefold()
+
+        def content_words(text: str) -> set[str]:
+            return set(re.findall(r"[a-z]{3,}|\d+", str(text).casefold()))
+
+        rewrites: Dict[tuple[str, str], Dict[str, str]] = {}
+        # (key, source value) -> (proposed label, ontology prefix) for a term
+        # whose proposed label OLS does not know.
+        pending: Dict[tuple[tuple[str, str], str], tuple[str, str]] = {}
+        for key, rule in rules.items():
+            column = columns[key]
+            values = list(column["values"])
+            rewritten = rewrites.setdefault(key, {})
+            missing = rule.get("missing") if isinstance(rule.get("missing"), Mapping) else {}
+            for raw, term in missing.items():
+                if raw in column["values"] and _is_missing_cell(raw) and is_insdc_missing_value(term):
+                    rewritten[raw] = normalize_field_name(term)
+            rest = [
+                value for value in values
+                if value not in rewritten and not is_insdc_missing_value(value)
+            ]
+            date_format = str(rule.get("date_format") or "").strip()
+            dates = [value for value in rest if not _is_missing_cell(value)]
+            if date_format and dates:
+                rewritten.update(convert_column_dates(dates, date_format) or {})
+            unit = str(rule.get("unit") or "").strip()
+            evidence = _source_norm(rule.get("unit_evidence") or "")
+            if unit and unit in evidence and _source_contains(source, evidence.casefold()):
+                for value in rest:
+                    if value not in rewritten and number.fullmatch(value):
+                        rewritten[value] = f"{value} {unit}"
+            mapped = rule.get("values") if isinstance(rule.get("values"), Mapping) else {}
+            wants_terms = expects_ontology_terms(selected[key]["definition"])
+            for raw, value in mapped.items():
+                text = str(value or "").strip()
+                if raw not in column["values"] or raw in rewritten or not text:
+                    continue
+                if is_insdc_missing_value(text):
+                    continue  # a present value is never erased to a missing term
+                proposed = ontology_term_parts(text)
+                text = await verified(text)
+                parts = ontology_term_parts(text)
+                # A term replaces a short label only: a longer source text
+                # carries details (dose, route) that one term would drop.
+                short = len(content_words(raw)) <= 3
+                if all(curie for _, curie in parts):
+                    if short:
+                        rewritten[raw] = text
+                elif short and len(proposed) == 1 and proposed[0][1]:
+                    label, curie = proposed[0]
+                    pending[(key, raw)] = (label, curie.split(":", 1)[0])
+                elif wants_terms or any(curie for _, curie in parts):
+                    continue  # unverified wording in an ontology field
+                elif content_words(raw) <= content_words(text) or (
+                    len(raw) <= 2 and all(
+                        _source_contains(source, word)
+                        for word in re.findall(r"[a-z]{4,}", text.casefold())
+                    )
+                ):
+                    # Same content in another format, or a short code spelled
+                    # out with words that the source uses (its legend).
+                    rewritten[raw] = text
+
+        if pending:
+            # The model rarely knows exact term labels. Let it choose among
+            # real OLS hits for its own label and for the source value.
+            offers: List[Dict[str, Any]] = []
+            for (key, raw), (label, prefix) in pending.items():
+                hits: Dict[str, str] = {}
+                for query in (label, raw):
+                    for hit_label, curie in await asyncio.to_thread(
+                        search_ontology_candidates, query, prefix
+                    ):
+                        hits.setdefault(curie, hit_label)
+                if hits:
+                    offers.append({
+                        "field_name": key[1], "level": key[0], "source_value": raw,
+                        "candidates": [f"{name} [{curie}]" for curie, name in hits.items()],
+                    })
+            if offers:
+                prompt = (
+                    "For each source value, choose the one candidate ontology term that "
+                    "means the same thing as the source value in this field, or none. "
+                    "Do not choose a broader or a related term.\n"
+                    'Return JSON only: {"choices": [{"level": "", "field_name": "", '
+                    '"source_value": "", "term": "<a candidate exactly, or empty>"}]}\n\n'
+                    + json.dumps(offers, ensure_ascii=False, indent=1)
+                )
+                try:
+                    with thinking_override(config.mapping_llm_thinking):
+                        response = await llm._call_llm(
+                            [HumanMessage(content=prompt)],
+                            operation_name="ISA Plan Ontology Term Choice",
+                        )
+                    parsed = safe_json_parse(getattr(response, "content", str(response)))
+                except Exception as exc:
+                    logger.warning("Ontology term choice call failed: %s", exc)
+                    parsed = None
+                offered = {
+                    ((item["level"], item["field_name"]), item["source_value"]): set(item["candidates"])
+                    for item in offers
+                }
+                for choice in (parsed or {}).get("choices") or [] if isinstance(parsed, Mapping) else []:
+                    if not isinstance(choice, Mapping):
+                        continue
+                    key = (
+                        str(choice.get("level") or "").strip().lower(),
+                        str(choice.get("field_name") or "").strip().lower(),
+                    )
+                    raw = str(choice.get("source_value") or "")
+                    term = str(choice.get("term") or "").strip()
+                    if term and term in offered.get((key, raw), set()):
+                        rewrites[key][raw] = term
+
+        issues: List[str] = []
+        for key, rewritten in rewrites.items():
+            column = columns[key]
+            contract = contract_for(value_contracts, *key) or {}
+            accepted = {
+                raw: value
+                for raw, value in rewritten.items()
+                if value != raw and (
+                    not contract
+                    or is_insdc_missing_value(value)
+                    or canonicalize_value(value, contract) is not None
+                )
+            }
+            if not accepted:
+                continue
+            for attribute in column["attributes"]:
+                raw = str(attribute.get("value") or "").strip()
+                if raw in accepted:
+                    attribute["value"] = accepted[raw]
+            issues.append(
+                f"Normalized {len(accepted)} source-table value(s) of {key[0]}.{key[1]} "
+                f"to the field convention (e.g. {next(iter(accepted.items()))!r})."
+            )
+        return issues
+
     @staticmethod
     def _normalize_source_measurement_units(
         matrix: Dict[str, Dict[str, Any]], source_text: str
@@ -2236,7 +2572,7 @@ class ISAValueMapperAgent(ReactLoopMixin, BaseAgent):
                     ):
                         continue
                     text = str(value).strip()
-                    if text.lower() in _PLACEHOLDER_CELL_VALUES:
+                    if text.lower() in _PLACEHOLDER_CELL_VALUES or is_insdc_missing_value(text):
                         continue
                     pattern = (
                         integer_pattern

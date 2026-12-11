@@ -2500,7 +2500,14 @@ Authoritative table profiles with value distributions and example rows:
                 record["parent_row_id"] = ou_id
             materials.append(record)
         claims = {**claims, "reported_materials": materials}
-        if not inventory:
+        # A record table that covers the whole focal study already lists every
+        # sampled specimen; names from the prose (strains, breeds, products)
+        # are not further specimens.
+        complete_table = any(
+            isinstance(plan, Mapping) and plan.get("covers_complete_focal_study")
+            for plan in claims.get("record_table_plans") or []
+        )
+        if not inventory or complete_table:
             return claims
         represented: set[str] = set()
         for record in materials:

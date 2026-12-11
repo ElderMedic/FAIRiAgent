@@ -2251,3 +2251,244 @@ def test_provisional_quantity_may_take_its_unit_from_the_table_header(value, kep
         matrix, fields, {"levels": []}, source,
     )
     assert (cleaned["assay"]["rows"][0]["result"] == value) is kept
+
+
+def test_column_dates_take_the_day_month_order_with_the_shorter_span():
+    from fairifier.utils.fairds_value_contracts import convert_column_dates
+
+    birth = ["1/11/2017 0:00:00", "1/8/2017 0:00:00", "1/9/2017 0:00:00"]
+    # Day-first gives August..November; month-first gives 8..11 January.
+    assert convert_column_dates(birth, "%d/%m/%Y %H:%M:%S") == {
+        "1/11/2017 0:00:00": "2017-01-11",
+        "1/8/2017 0:00:00": "2017-01-08",
+        "1/9/2017 0:00:00": "2017-01-09",
+    }
+    # 31/01/17 has only one reading.
+    assert convert_column_dates(["31/01/17", "7/02/17"], "%d/%m/%y") == {
+        "31/01/17": "2017-01-31", "7/02/17": "2017-02-07",
+    }
+    assert convert_column_dates(["31/01/17", "soon"], "%d/%m/%y") is None
+
+
+def _normalization_plan():
+    def unit(index, birth, env, tattoo):
+        return {"row_id": f"ou_{index}", "attributes": [
+            {"dimension_name": "BIRTH_DAY", "field_name": "date of birth",
+             "value": birth, "origin": "explicit"},
+            {"dimension_name": "env_material", "field_name": "environmental medium",
+             "value": env, "origin": "explicit"},
+            {"dimension_name": "TATTOO", "field_name": "host subject id",
+             "value": tattoo, "origin": "explicit"},
+            {"dimension_name": "weight", "field_name": "host weight",
+             "value": "6.8", "origin": "explicit"},
+        ]}
+    return {"levels": [{"level": "observationunit", "entities": [
+        unit(1, "1/11/2017 0:00:00", "Faecal", "14286"),
+        unit(2, "1/8/2017 0:00:00", "Faecal", "not available"),
+    ]}]}
+
+
+def _normalization_contracts():
+    from fairifier.utils.fairds_value_contracts import build_contract_index
+
+    return build_contract_index([
+        {"term": "date of birth", "metadata": {
+            "isa_sheet": "observationunit", "regex": r"\d{4}-\d{2}-\d{2}"}},
+        {"term": "environmental medium", "metadata": {
+            "isa_sheet": "observationunit", "regex": ".*",
+            "definition": "EnvO terms can be found via the link: https://www.ebi.ac.uk/ols4"}},
+        {"term": "host weight", "metadata": {
+            "isa_sheet": "observationunit", "regex": r"\d+(\.\d+)? (kg|g)"}},
+    ])
+
+
+def test_plan_values_are_normalized_with_checked_rules(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from fairifier.agents.isa_value_mapper import ISAValueMapperAgent
+    import fairifier.tools.science_tools as science_tools
+
+    prompts = []
+
+    async def call(messages, **kwargs):
+        prompts.append(messages[-1].content)
+        return SimpleNamespace(content=json.dumps({"columns": [
+            {"level": "observationunit", "field_name": "date of birth",
+             "date_format": "%d/%m/%Y %H:%M:%S"},
+            {"level": "observationunit", "field_name": "environmental medium",
+             "values": {"Faecal": "fecal material [ENVO:99999999]"}},
+            {"level": "observationunit", "field_name": "host subject id",
+             "missing": {"not available": "not provided"}},
+            {"level": "observationunit", "field_name": "host weight",
+             "unit": "kg", "unit_evidence": "mean pig weight of 6.5 kg"},
+        ]}))
+
+    monkeypatch.setattr(
+        science_tools, "lookup_ontology_label",
+        lambda label, prefix: ("fecal material", "ENVO:00002003"),
+    )
+    agent = object.__new__(ISAValueMapperAgent)
+    monkeypatch.setattr(agent, "_get_mapping_llm", lambda state: SimpleNamespace(_call_llm=call))
+    plan = _normalization_plan()
+    issues = asyncio.run(agent._normalize_plan_attribute_values(
+        plan, {}, _normalization_contracts(),
+        "Pigs reached a mean pig weight of 6.5 kg on day 2.", {},
+    ))
+
+    values = [
+        {a["field_name"]: a["value"] for a in entity["attributes"]}
+        for entity in plan["levels"][0]["entities"]
+    ]
+    assert values[0]["date of birth"] == "2017-01-11"
+    assert values[1]["date of birth"] == "2017-01-08"
+    # The CURIE comes from OLS, not from the model.
+    assert values[0]["environmental medium"] == "fecal material [ENVO:00002003]"
+    assert values[1]["host subject id"] == "not provided"
+    assert values[0]["host subject id"] == "14286"
+    assert values[0]["host weight"] == "6.8 kg"
+    assert len(prompts) == 1 and len(issues) == 4
+
+
+def test_plan_value_rules_without_evidence_are_not_applied(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from fairifier.agents.isa_value_mapper import ISAValueMapperAgent
+    import fairifier.tools.science_tools as science_tools
+
+    async def call(messages, **kwargs):
+        return SimpleNamespace(content=json.dumps({"columns": [
+            {"level": "observationunit", "field_name": "environmental medium",
+             "values": {"Faecal": "fecal material [ENVO:99999999]"}},
+            {"level": "observationunit", "field_name": "host weight",
+             "unit": "kg", "unit_evidence": "weights in kg"},
+        ]}))
+
+    monkeypatch.setattr(science_tools, "lookup_ontology_label", lambda label, prefix: None)
+    monkeypatch.setattr(science_tools, "search_ontology_candidates", lambda text, prefix: [])
+    agent = object.__new__(ISAValueMapperAgent)
+    monkeypatch.setattr(agent, "_get_mapping_llm", lambda state: SimpleNamespace(_call_llm=call))
+    plan = _normalization_plan()
+    asyncio.run(agent._normalize_plan_attribute_values(
+        plan, {}, _normalization_contracts(), "No unit is stated here.", {},
+    ))
+
+    first = {a["field_name"]: a["value"] for a in plan["levels"][0]["entities"][0]["attributes"]}
+    # OLS does not confirm the ID, so the source value stays.
+    assert first["environmental medium"] == "Faecal"
+    # A unit without a source quote is not added.
+    assert first["host weight"] == "6.8"
+
+
+def test_insdc_missing_terms_survive_value_contracts():
+    from fairifier.agents.isa_value_mapper import ISAValueMapperAgent
+
+    matrix = {"observationunit": {"columns": ["date of birth"], "rows": [
+        {"date of birth": "not applicable"}, {"date of birth": "soon"},
+    ]}}
+    cleaned, issues = ISAValueMapperAgent._enforce_fairds_value_contracts(
+        matrix, _normalization_contracts(),
+    )
+    rows = cleaned["observationunit"]["rows"]
+    assert rows[0]["date of birth"] == "not applicable"
+    assert rows[1]["date of birth"] == "" and len(issues) == 1
+
+
+def test_plan_value_rewrites_must_keep_the_source_meaning(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from fairifier.agents.isa_value_mapper import ISAValueMapperAgent
+    from fairifier.utils.fairds_value_contracts import build_contract_index
+    import fairifier.tools.science_tools as science_tools
+
+    async def call(messages, **kwargs):
+        return SimpleNamespace(content=json.dumps({"columns": [
+            {"level": "sample", "field_name": "study treatment",
+             "values": {"Mothers": "control material",
+                        "Neomycin": "neomycin [CHEBI:1]"}},
+            {"level": "sample", "field_name": "chemical administration",
+             "values": {"neomycin 200 mg/mL intramuscular for 5 days": "neomycin [CHEBI:1]"}},
+            {"level": "sample", "field_name": "dysentery",
+             "values": {"1": "dysentery", "0": "healthy"},
+             "missing": {"mock community": "not applicable"}},
+            {"level": "sample", "field_name": "lat lon",
+             "values": {"34.1 S, 150.7 E": "-34.1 150.7"}},
+            {"level": "sample", "field_name": "observation unit identifier",
+             "values": {"MockCommunity": "missing: synthetic construct"}},
+        ]}))
+
+    monkeypatch.setattr(
+        science_tools, "lookup_ontology_label", lambda label, prefix: ("neomycin", "CHEBI:7507"),
+    )
+    hint = "Terms listed under http://purl.obolibrary.org/obo/MCO_0000866"
+    contracts = build_contract_index([
+        {"term": name, "metadata": {"isa_sheet": "sample", "regex": ".*", "definition": hint}}
+        for name in ("study treatment", "chemical administration")
+    ])
+    columns = {
+        "study treatment": ["Mothers", "Neomycin"],
+        "chemical administration": ["neomycin 200 mg/mL intramuscular for 5 days"],
+        "dysentery": ["1", "0", "mock community", "not available"],
+        "lat lon": ["34.1 S, 150.7 E", "unknown"],
+        "observation unit identifier": ["MockCommunity", "unknown"],
+    }
+    plan = {"levels": [{"level": "sample", "entities": [{"attributes": [
+        {"field_name": field, "value": value, "origin": "explicit"}
+        for field, values in columns.items() for value in values
+    ]}]}]}
+    agent = object.__new__(ISAValueMapperAgent)
+    monkeypatch.setattr(agent, "_get_mapping_llm", lambda state: SimpleNamespace(_call_llm=call))
+    asyncio.run(agent._normalize_plan_attribute_values(
+        plan, {}, contracts, "Pigs with dysentery were recorded.", {},
+    ))
+
+    after = [(a["field_name"], a["value"]) for a in plan["levels"][0]["entities"][0]["attributes"]]
+    assert after == [
+        ("study treatment", "Mothers"),                  # plain rewrite of an ontology field
+        ("study treatment", "neomycin [CHEBI:7507]"),    # verified term for a short label
+        ("chemical administration", "neomycin 200 mg/mL intramuscular for 5 days"),
+        ("dysentery", "dysentery"),                      # code spelled out with a source word
+        ("dysentery", "0"),                              # "healthy" is not in the source
+        ("dysentery", "mock community"),                 # a present value is not erased
+        ("dysentery", "not available"),
+        ("lat lon", "-34.1 150.7"),                      # same numbers, other format
+        ("lat lon", "unknown"),
+        ("observation unit identifier", "MockCommunity"),
+        ("observation unit identifier", "unknown"),
+    ]
+
+
+def test_unknown_term_labels_are_chosen_from_ols_candidates(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from fairifier.agents.isa_value_mapper import ISAValueMapperAgent
+    import fairifier.tools.science_tools as science_tools
+
+    replies = iter([
+        {"columns": [{"level": "observationunit", "field_name": "environmental medium",
+                      "values": {"Faecal": "faecal stuff [ENVO:1]"}}]},
+        {"choices": [{"level": "observationunit", "field_name": "environmental medium",
+                      "source_value": "Faecal", "term": "feces [UBERON:0001988]"}]},
+    ])
+    prompts = []
+
+    async def call(messages, **kwargs):
+        prompts.append(messages[-1].content)
+        return SimpleNamespace(content=json.dumps(next(replies)))
+
+    searched = []
+    monkeypatch.setattr(science_tools, "lookup_ontology_label", lambda label, prefix: None)
+    monkeypatch.setattr(
+        science_tools, "search_ontology_candidates",
+        lambda text, prefix: searched.append((text, prefix)) or [("feces", "UBERON:0001988")],
+    )
+    agent = object.__new__(ISAValueMapperAgent)
+    monkeypatch.setattr(agent, "_get_mapping_llm", lambda state: SimpleNamespace(_call_llm=call))
+    plan = _normalization_plan()
+    asyncio.run(agent._normalize_plan_attribute_values(
+        plan, {}, _normalization_contracts(), "", {},
+    ))
+
+    first = {a["field_name"]: a["value"] for a in plan["levels"][0]["entities"][0]["attributes"]}
+    assert first["environmental medium"] == "feces [UBERON:0001988]"
+    assert searched == [("faecal stuff", "ENVO"), ("Faecal", "ENVO")]
+    assert "feces [UBERON:0001988]" in prompts[1]
