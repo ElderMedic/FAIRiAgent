@@ -144,6 +144,77 @@ def test_promotes_embedded_header_and_profiles_table(tmp_path):
     ]
 
 
+def test_header_whitespace_is_stripped_so_a_plan_can_name_the_column(tmp_path):
+    table_path = tmp_path / "t.jsonl"
+    rows = [
+        {"sample": "s1", "Pen ID ": "2C", " note": "x"},
+        {"sample": "s2", "Pen ID ": "3A", " note": "y"},
+    ]
+    table_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    columns, records, _ = normalized_table_rows(table_path)
+
+    assert columns == ["sample", "Pen ID", "note"]
+    assert records[0] == {"sample": "s1", "Pen ID": "2C", "note": "x"}
+    assert "Pen ID" in records[0]  # what an agent writes, after _text(), must resolve
+
+
+def test_header_whitespace_is_kept_when_stripping_would_merge_columns(tmp_path):
+    table_path = tmp_path / "t.jsonl"
+    table_path.write_text(
+        json.dumps({"a": "1", "a ": "2", "b": "3"}) + "\n", encoding="utf-8"
+    )
+
+    columns, records, _ = normalized_table_rows(table_path)
+
+    assert columns == ["a", "a ", "b"]
+    assert records[0] == {"a": "1", "a ": "2", "b": "3"}
+
+
+def test_an_unnamed_column_does_not_stop_the_other_headers_being_stripped(tmp_path):
+    table_path = tmp_path / "t.jsonl"
+    table_path.write_text(
+        json.dumps({"sample": "s1", "Pen ID ": "2C", "": "", "b": "3"}) + "\n",
+        encoding="utf-8",
+    )
+
+    columns, records, _ = normalized_table_rows(table_path)
+
+    assert columns == ["sample", "Pen ID", "", "b"]
+    assert records[0]["Pen ID"] == "2C"
+
+
+def test_find_table_tolerates_extension_and_lone_table_spelling(tmp_path):
+    from fairifier.utils.metadata_table_plan import _find_table
+
+    workspace, table_path = _workspace(tmp_path, _raw_rows())
+    for spelling in ("Sample metadata", "sample METADATA.csv", "Sample metadata.xlsx"):
+        found = _find_table(workspace, "source_001", spelling)
+        assert found and found[0] == table_path, spelling
+    # One table in the source: the source id alone identifies it.
+    found = _find_table(workspace, "source_001", "Metadata.csv")
+    assert found and found[0] == table_path
+
+
+def test_find_table_does_not_guess_among_several_tables(tmp_path):
+    from fairifier.utils.metadata_table_plan import _find_table
+
+    workspace, _ = _workspace(tmp_path, _raw_rows())
+    workspace["manifest"]["sources"][0]["tables"].append(
+        {"name": "Other sheet", "path": "tables/source_001_02.jsonl"}
+    )
+    assert _find_table(workspace, "source_001", "Unknown sheet.csv") is None
+    assert _find_table(workspace, "source_001", "other SHEET") is not None
+
+
+def test_find_table_still_requires_a_metadata_table_source(tmp_path):
+    from fairifier.utils.metadata_table_plan import _find_table
+
+    workspace, _ = _workspace(tmp_path, _raw_rows())
+    workspace["manifest"]["sources"][0]["source_role"] = "supplement"
+    assert _find_table(workspace, "source_001", "Sample metadata") is None
+
+
 def test_record_plan_profile_uses_only_exactly_filtered_focal_rows(tmp_path):
     workspace, _ = _workspace(tmp_path, _raw_rows())
 

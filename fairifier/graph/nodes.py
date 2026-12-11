@@ -101,7 +101,9 @@ from ..services.source_workspace import (
     SourceRecord,
     build_source_workspace,
     infer_source_role,
+    missing_main_manuscript_warning,
     source_role_priority,
+    table_columns_of,
 )
 from ..tools.mineru_tools import create_mineru_convert_tool
 
@@ -313,6 +315,26 @@ class ReadFileNode:
             discovered_supported = int(conversion_info.get("files_discovered_supported") or 0)
             files_processed = int(conversion_info.get("files_processed") or len(input_documents))
             truncated_by_limit = bool(conversion_info.get("truncated_by_limit"))
+            input_roles = {
+                str(doc.get("path") or f"input_{idx}"): infer_source_role(
+                    str(doc.get("path") or ""),
+                    str(doc.get("content_type") or "text"),
+                    table_names=[
+                        str(table.get("name") or "")
+                        for table in (doc.get("tables") or [])
+                        if isinstance(table, dict)
+                    ],
+                    table_columns=table_columns_of(doc.get("tables")),
+                    content_excerpt=str(doc.get("content") or ""),
+                )
+                for idx, doc in enumerate(input_documents, start=1)
+                if isinstance(doc, dict) and str(doc.get("content") or "").strip()
+            }
+            no_manuscript = missing_main_manuscript_warning(input_roles)
+            if no_manuscript:
+                # A warning, not an error: ``errors`` routes the run to finalize.
+                context.setdefault("input_warnings", []).append(no_manuscript)
+                logger.warning("⚠️ %s", no_manuscript)
             context["bundle_files_discovered_supported"] = discovered_supported
             context["bundle_files_processed"] = files_processed
             context["bundle_truncated_by_limit"] = truncated_by_limit
@@ -3091,6 +3113,7 @@ class OrchestrateNode:
                     for table in (input_doc.get("tables") or [])
                     if isinstance(table, dict)
                 ],
+                table_columns=table_columns_of(input_doc.get("tables")),
                 content_excerpt=source_content,
             )
             if not source_content.strip():

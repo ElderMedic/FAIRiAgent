@@ -439,6 +439,32 @@ def _embedded_header_index(rows: List[Mapping[str, Any]]) -> Optional[int]:
     )
 
 
+def _strip_header_whitespace(
+    raw_rows: List[Dict[str, Any]],
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Column names without stray whitespace, with each record re-keyed to match.
+
+    Agents see and write the stripped name (the promoted-header path already
+    strips it), so a header such as ``"Pen ID "`` must be addressable as
+    ``"Pen ID"``.  Each column is judged alone: an unnamed column, or one whose
+    stripped name is already another column, keeps its original key.
+    """
+    keys = [str(key) for key in raw_rows[0]]
+    taken = set(keys)
+    rename: Dict[str, str] = {}
+    for key in keys:
+        name = key.strip()
+        if name and name != key and name not in taken:
+            rename[key] = name
+            taken.add(name)
+    if not rename:
+        return keys, raw_rows
+    return [rename.get(key, key) for key in keys], [
+        {rename.get(str(key), str(key)): value for key, value in row.items()}
+        for row in raw_rows
+    ]
+
+
 def normalized_table_rows(path: Path) -> Tuple[List[str], List[Dict[str, Any]], int]:
     """Return promoted columns, data records, and physical header index."""
     # Publication grids can deliberately have unresolved all-td headers. They
@@ -464,10 +490,12 @@ def normalized_table_rows(path: Path) -> Tuple[List[str], List[Dict[str, Any]], 
     if not raw_rows:
         return [], [], -1
     if header_status == "resolved":
-        return [str(key) for key in raw_rows[0]], raw_rows, -1
+        columns, rows = _strip_header_whitespace(raw_rows)
+        return columns, rows, -1
     header_index = _embedded_header_index(raw_rows)
     if header_index is None:
-        return [str(key) for key in raw_rows[0]], raw_rows, -1
+        columns, rows = _strip_header_whitespace(raw_rows)
+        return columns, rows, -1
     physical_keys = list(raw_rows[header_index].keys())
     headers: List[str] = []
     used: Counter[str] = Counter()
@@ -774,14 +802,29 @@ def _find_table(
             continue
         if source.get("source_role") != "metadata_table":
             return None
-        for table in source.get("tables") or []:
-            if (
-                isinstance(table, Mapping)
-                and str(table.get("name")) == table_name
-                and table.get("path")
-            ):
+        tables = [
+            table for table in source.get("tables") or []
+            if isinstance(table, Mapping) and table.get("path")
+        ]
+        wanted = _table_name_key(table_name)
+        for table in tables:
+            if _table_name_key(table.get("name")) == wanted:
                 return root / str(table["path"]), source
+        # The source id already names the file; a lone table in it is unambiguous
+        # whatever spelling of its name the plan used (``SupplTable1.csv``).
+        if len(tables) == 1:
+            return root / str(tables[0]["path"]), source
+        return None
     return None
+
+
+def _table_name_key(name: Any) -> str:
+    """Compare table names ignoring case and a trailing file extension."""
+    text = str(name or "").strip().lower()
+    for suffix in (".csv", ".tsv", ".xlsx", ".xls", ".txt"):
+        if text.endswith(suffix):
+            return text[: -len(suffix)]
+    return text
 
 
 def materialize_record_table_plans(

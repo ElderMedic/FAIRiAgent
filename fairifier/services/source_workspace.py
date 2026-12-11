@@ -133,11 +133,49 @@ def _safe_source_filename(source_id: str) -> str:
     return f"{safe or 'source'}.md"
 
 
+_TABULAR_SUFFIXES = (".csv", ".tsv", ".xlsx", ".xls")
+
+# A header naming the record being described: ``*sample_name``, ``Sample ID``,
+# ``biosample number``, ``subject id``, ``animal_id`` ...  Whole-name matches
+# only, so a wide expression matrix with ``sample_1, sample_2`` columns is not
+# mistaken for a per-sample metadata table.
+_RECORD_ID_COLUMN = re.compile(
+    r"^\*?(?:bio)?(?:sample|subject|specimen|animal|patient|donor|isolate)"
+    r"[ _\-]?(?:name|id|identifier|accession|number|no)$"
+    r"|^\*?biosample$"
+)
+_MIN_METADATA_TABLE_COLUMNS = 4
+
+
+def table_columns_of(tables: Optional[Iterable[Any]]) -> List[str]:
+    """Column names of the given table dicts (declared, else first-row keys)."""
+    columns: List[str] = []
+    for table in tables or []:
+        if not isinstance(table, dict):
+            continue
+        declared = table.get("columns")
+        if not declared:
+            rows = table.get("rows") or []
+            declared = list(rows[0].keys()) if rows and isinstance(rows[0], dict) else []
+        columns.extend(str(column) for column in declared)
+    return columns
+
+
+def _columns_describe_records(columns: Optional[Iterable[str]]) -> bool:
+    """True when a header has a record-identifier column plus attribute columns."""
+    names = [str(column or "").strip().lower() for column in (columns or [])]
+    names = [name for name in names if name]
+    return len(names) >= _MIN_METADATA_TABLE_COLUMNS and any(
+        _RECORD_ID_COLUMN.match(name) for name in names
+    )
+
+
 def infer_source_role(
     path: str,
     content_type: str,
     *,
     table_names: Optional[Iterable[str]] = None,
+    table_columns: Optional[Iterable[str]] = None,
     content_excerpt: str = "",
 ) -> str:
     """Infer a source's role from generic file and table semantics.
@@ -146,8 +184,16 @@ def infer_source_role(
     before falling back to the broad ``table`` role so multi-file parsers and
     critics can apply source-appropriate expectations without relying on
     dataset-specific filenames.
+
+    What a table *contains* decides whether it is a metadata table.  A name such
+    as ``SupplTable1.csv`` only says it was published as supporting information
+    of the manuscript; it must not hide a per-sample metadata table from the
+    record-table planner, so header evidence is checked before the filename.
     """
     lowered = path.lower()
+    is_tabular = content_type == "table" or lowered.endswith(_TABULAR_SUFFIXES)
+    if is_tabular and _columns_describe_records(table_columns):
+        return "metadata_table"
     if any(token in lowered for token in ("supp", "supplement", "appendix")):
         return "supplement"
     excerpt = str(content_excerpt or "")[:4000].lower()
@@ -199,6 +245,25 @@ def infer_source_role(
 def _infer_role(path: str, content_type: str) -> str:
     """Backward-compatible wrapper for callers that do not have table names."""
     return infer_source_role(path, content_type)
+
+
+def missing_main_manuscript_warning(roles_by_path: Dict[str, str]) -> Optional[str]:
+    """Warn when a bundle has no manuscript for its supporting files to belong to.
+
+    Supporting information is only interpretable next to the paper it supports:
+    bibliographic identity, the study design and the sample vocabulary all come
+    from the manuscript.  A bundle without one still runs, but the result has
+    no authoritative source for those parts.
+    """
+    if not roles_by_path or "main_manuscript" in roles_by_path.values():
+        return None
+    files = ", ".join(sorted(roles_by_path))
+    return (
+        "No main manuscript was found among the input files "
+        f"({files}). Supporting information needs the manuscript it belongs to: "
+        "paper-level identity (title, authors, DOI) and the study design will "
+        "be missing or guessed. Add the manuscript to the input."
+    )
 
 
 def _inventory_excerpt(content: str, max_chars: int) -> str:
@@ -257,6 +322,7 @@ def build_source_workspace(
                 record.path,
                 record.content_type,
                 table_names=[table.get("name", "") for table in record.tables or []],
+                table_columns=table_columns_of(record.tables),
                 content_excerpt=record.content,
             )
 
