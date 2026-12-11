@@ -69,13 +69,11 @@ In LangGraph Studio, you can:
 The FAIRifier workflow contains the following nodes:
 
 - `read_file`: Reads document content.
-- `plan_workflow`: LLM plans workflow strategy.
-- `parse_document`: Parses document and extracts information.
-- `evaluate_parsing`: Critic evaluates parsing results.
-- `retrieve_knowledge`: Retrieves knowledge from FAIR-DS API.
-- `evaluate_retrieval`: Critic evaluates retrieval results.
-- `generate_json`: Generates FAIR-DS compatible JSON metadata.
-- `evaluate_generation`: Critic evaluates generation results.
+- `index_sources`: Chunks the sources and builds the per-run semantic index.
+- `section_map_reduce`: Covers the document section by section with parallel section workers.
+- `orchestrate`: Runs the agents: DocumentParser, workflow planning, KnowledgeRetriever (FAIR-DS API), EntityStructurePlanner and JSONGenerator (in parallel), and ISAValueMapper, with the Critic evaluating the outputs of DocumentParser, KnowledgeRetriever, JSONGenerator and ISAValueMapper.
+- `isa_matrix_compiler`: Compiles the ISA columns×rows matrix (no LLM call).
+- `auto_repair`: Applies guarded deterministic repair patches.
 - `finalize`: Completes workflow and generates summary.
 
 ## 🐛 Troubleshooting
@@ -117,7 +115,7 @@ Ensure the `langgraph.json` file is in the project root with the following conte
 ## 📝 Notes
 
 1. **LangSmith Tracing**: All executions are automatically logged to LangSmith, ensure `LANGSMITH_API_KEY` is set.
-2. **State Management**: The workflow uses an in-memory checkpointer (MemorySaver), state is lost when the server restarts.
+2. **State Management**: Studio loads the graph without a checkpointer; the LangGraph API server handles persistence.
 3. **File Paths**: When testing in Studio, ensure `document_path` points to a valid file path.
 
 ## 🚀 Quick Start

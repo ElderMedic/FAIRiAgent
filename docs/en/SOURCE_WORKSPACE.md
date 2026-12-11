@@ -14,8 +14,14 @@ When `FAIRIFIER_SOURCE_WORKSPACE_ENABLED=true`, each run writes under
 - `workspace/source_workspace/source_workspace.md`: compact inventory for agents and reports.
 - `workspace/source_workspace/sources/source_*.md`: full source text or MinerU markdown;
   created only when at least one source is materialized.
-- `workspace/source_workspace/tables/*.jsonl`: full table rows for CSV/TSV/Excel inputs;
-  the `tables/` directory is not created when no tabular rows are available.
+- `workspace/source_workspace/tables/*.jsonl`: full table rows for CSV/TSV/Excel inputs
+  and for tables parsed from PDF (MinerU), Markdown and HTML sources, with cells
+  labelled by their column headers; the `tables/` directory is not created when
+  no tabular rows are available.
+
+For tables parsed from documents, each table reference in `source_manifest.json`
+also keeps the table context: captions, footnotes, header status, cell origins
+and provenance. Table search returns a compact form of this context with each match.
 
 Single-file runs use the same structure with one source. Directory and zip inputs
 create one source per supported file.
@@ -34,6 +40,12 @@ Before applying the input-file cap, FAIRiAgent prioritizes likely research files
 main manuscripts, supplements, metadata/sample files, tables, and protocol/method
 files. Generic notes or administrative files are downweighted so they are less
 likely to consume the limited input budget.
+
+A tabular source whose header names a record identifier plus attribute columns
+is classified as a `metadata_table`, whatever its file name. A bundle without a
+main manuscript still runs, but the run records a warning, because the
+bibliographic identity, study design and sample vocabulary normally come from
+the manuscript.
 
 The current merge path still records field conflicts after per-source parsing.
 The source workspace is the base for stricter field-level source weighting and

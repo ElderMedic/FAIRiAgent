@@ -1,9 +1,8 @@
 # FAIR-DS expected outcomes
 
 These fixtures are external evaluation contracts for curated development
-cases. Case JSON files are local-only (`evaluation/expected_outcomes/*.json`
-is gitignored) because they can contain collaborator identifiers and
-study-specific expectations. Production agents and materialisers must not
+cases. Case JSON files (`evaluation/expected_outcomes/*.json`) are gitignored
+and created for each deployment. Production agents and materialisers must not
 import or inspect this directory.
 
 Each fixture is validated by

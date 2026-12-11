@@ -13,8 +13,12 @@ FAIRiAgent 现在把输入文件保存在 source workspace 中，而不是把 co
 - `workspace/source_workspace/source_workspace.md`：给 agent 和报告使用的紧凑 inventory。
 - `workspace/source_workspace/sources/source_*.md`：完整 source 文本或 MinerU markdown；
   仅在至少有一个 source 落盘时创建。
-- `workspace/source_workspace/tables/*.jsonl`：CSV/TSV/Excel 的完整表格行；没有表格行时
+- `workspace/source_workspace/tables/*.jsonl`：CSV/TSV/Excel 的完整表格行，以及从 PDF
+  （MinerU）、Markdown 和 HTML 来源中解析出的表格行，单元格按列标题标注；没有表格行时
   不创建空的 `tables/` 目录。
+
+对从文档中解析出的表格，`source_manifest.json` 中的每个表格引用还保留表格上下文：
+标题、脚注、表头状态、单元格来源位置和出处信息。表格搜索会随每条匹配一起返回这些上下文的精简版本。
 
 单文件 run 也走同一结构，只是只有一个 source。目录和 zip 输入会为每个支持的文件创建 source。
 
@@ -29,6 +33,10 @@ FAIRiAgent 现在把输入文件保存在 source workspace 中，而不是把 co
 在应用文件数量上限之前，系统会优先选择更像 research source 的文件：main
 manuscript、supplement、metadata/sample 文件、表格、protocol/method 文件。普通
 notes、administrative 文件会被降权，避免它们抢占有限的输入名额。
+
+表头包含记录标识列和属性列的表格来源会被归为 `metadata_table`，与文件名无关。
+没有 main manuscript 的文件包仍会运行，但会记录一条警告，因为文献身份、研究设计和
+样本词汇通常来自手稿。
 
 当前合并路径仍然会在逐 source parsing 后记录 field conflict。Source workspace 是后续做更严格
 field-level source weighting 和 outlier handling 的基础。

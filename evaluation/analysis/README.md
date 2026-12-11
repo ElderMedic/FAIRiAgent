@@ -8,38 +8,26 @@ Contract and commands: [evaluation/README.md](../README.md). Catalog: [docs/INDE
 This folder contains both:
 
 - `legacy benchmark analysis` for the earlier multi-model comparison (`qwen_max`, `gpt-5.1`, `sonnet`, local Ollama models) — **historical only**
-- campaign plotting helpers in `visualizations/plot_active120_model_performance.py`
-- older workflow-inspection examples under `evaluation/runs/qwen35_*` (single-run tutorials)
+- a walkthrough for reading one run folder (below)
 
 Do not mix historical `qwen_max` success-rate narratives with later benchmark v2 campaigns.
 
 ## Quick Start For Non-Computational Users
 
 If a user wants to understand "what happened in one run?" do **not** start from the full analysis code.
-Start from one concrete example result directory.
+Start from one concrete run folder (any folder the CLI or `evaluation/scripts/run_batch_evaluation.py` wrote; `evaluation/runs/` is ignored by git, so pick one of your own).
 
-### Recommended example
-
-Use:
-
-- `evaluation/runs/qwen35_dataset_c_publication_fix/`
-
-This is a good tutorial example because it shows:
-
-- a real scientific project/proposal-like document
-- a difficult plant-pathology use case
-- a complete workflow output
-- both extracted metadata and quality summary
+A run folder contains `deliverables/`, `logs/`, `reports/` and `workspace/`. Runs written before 2.3.0 keep the files flat in the run folder, and the oldest name the metadata file `metadata_json.json`.
 
 ### Read the result in 3 steps
 
 ```mermaid
 flowchart LR
-    A[workflow_report.json] --> B[metadata_json.json]
+    A[reports/workflow_report.json] --> B[deliverables/metadata.json]
     B --> C[evaluation_results.json or run comparison]
 ```
 
-1. `workflow_report.json`
+1. `reports/workflow_report.json`
 
 - Read this first to answer:
   - Did the workflow finish?
@@ -47,7 +35,7 @@ flowchart LR
   - Which metadata packages were used?
   - Does the result need human review?
 
-2. `metadata_json.json`
+2. `deliverables/metadata.json`
 
 - Read this second to answer:
   - What metadata was actually generated?
@@ -66,13 +54,7 @@ flowchart LR
 
 ### Step 1. Explain the input
 
-This example uses `dataset_c`, a complex plant-pathology and project-style document.
-It is harder than a standard paper because it mixes:
-
-- project administration
-- plant host information
-- pathogen information
-- multi-site experimental planning
+Say what kind of document went in (a peer-reviewed paper, a project proposal, a report) and whether it came with supplementary tables. Documents that mix project administration, organism information and multi-site experimental planning are harder than a standard paper.
 
 ### Step 2. Explain what the workflow does
 
@@ -82,13 +64,15 @@ Use this plain-language summary:
 Document in
 → identify document type and important study context
 → choose relevant metadata packages
+→ plan the studies, samples, materials and results the paper reports (reviewed)
+→ fill each record's values from the text and tables
 → generate structured metadata
 → review confidence and completeness
 ```
 
 ### Step 3. Show the first result summary
 
-In `workflow_report.json`, focus on only these fields:
+In `reports/workflow_report.json`, focus on only these fields:
 
 - `workflow_status`
 - `overall_confidence`
@@ -108,7 +92,7 @@ For non-computational users, interpret them as:
 
 ### Step 4. Show the metadata itself
 
-Then open `metadata_json.json` and inspect it in this order:
+Then open `deliverables/metadata.json` and inspect its `isa_structure` block in this order:
 
 1. `investigation`
 2. `study`
@@ -126,7 +110,7 @@ This is the easiest way for non-computational users to understand the result bec
 
 ### Step 5. Explain why evaluation matters
 
-Use `evaluation_results.json` only after showing the result itself.
+Use `evaluation_results.json` only after showing the result itself. `evaluation/scripts/evaluate_outputs.py` writes it to `<run-dir>/results/evaluation_results.json`.
 
 The most useful metrics for non-technical explanation are:
 
@@ -137,12 +121,7 @@ The most useful metrics for non-technical explanation are:
 
 ### Step 6. Use before/after comparison
 
-For a simple tutorial narrative, compare:
-
-- `evaluation/runs/qwen35_no_langfuse_eval_all/results/evaluation_results.json`
-- `evaluation/runs/qwen35_no_langfuse_eval_all_pubfix/results/evaluation_results.json`
-
-This shows that the newer workflow improved:
+For a simple tutorial narrative, compare the `results/evaluation_results.json` of two runs on the same documents, one from an older workflow version and one from a newer one, and point to the change in:
 
 - aggregate score
 - completeness
@@ -155,14 +134,9 @@ That comparison is a single-run tutorial only and is not a benchmark v2 headline
 
 ### For a user who wants to understand one result
 
-1. `evaluation/runs/qwen35_dataset_c_publication_fix/workflow_report.json`
-2. `evaluation/runs/qwen35_dataset_c_publication_fix/metadata_json.json`
-3. `evaluation/runs/qwen35_no_langfuse_eval_all_pubfix/results/evaluation_results.json`
-
-### For a user who wants historical benchmark context
-
-1. `evaluation/reports/FINAL_EVALUATION_RESULTS.md` (January 2026 campaign; historical)
-2. `evaluation/analysis/key_figures/evaluation_summary.png`
+1. `<run-dir>/reports/workflow_report.json`
+2. `<run-dir>/deliverables/metadata.json`
+3. `<run-dir>/results/evaluation_results.json`
 
 ## Architecture
 

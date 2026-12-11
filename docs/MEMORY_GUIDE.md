@@ -1,8 +1,5 @@
 # Memory Management Guide
 
-**Version**: 1.3.0  
-**Last Updated**: 2026-03-26
-
 ---
 
 ## Overview
@@ -136,18 +133,15 @@ After execution, only high-value insights are stored (not every output). This pr
 # Memory collection name
 export MEM0_COLLECTION_NAME=fairifier_memories_production
 
-# Enable/disable memory
-export ENABLE_MEM0=true
+# Enable/disable memory (on by default)
+export MEM0_ENABLED=true
+
+# Embedding model and mem0 LLM provider
+export MEM0_EMBEDDING_MODEL=nomic-embed-text-v2-moe:latest
+export MEM0_LLM_PROVIDER=ollama
 ```
 
-### In config.py
-```python
-memory_config = MemoryConfig(
-    collection_name="fairifier_memories",
-    embedding_model="nomic-embed-text",
-    llm_provider="qwen"
-)
-```
+All memory settings are `MEM0_*` environment variables; see [MEM0_QUICKSTART.md](MEM0_QUICKSTART.md) for more of them.
 
 ---
 
@@ -210,6 +204,4 @@ For install and Qdrant setup, see [MEM0_QUICKSTART.md](MEM0_QUICKSTART.md).
 
 ---
 
-**Version**: 1.3.0  
-**Status**: Production Ready  
 **Support**: See [README.md](README.md) for main documentation

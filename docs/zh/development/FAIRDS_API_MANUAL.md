@@ -350,10 +350,10 @@ print(f"找到 {data['total']} 个与采样相关的术语")
 ### 获取所有包的列表
 
 ```python
-response = requests.get("http://localhost:8083/api/package")
+response = requests.get("http://localhost:8083/api/packages")
 data = response.json()
 
-packages = data["packages"]  # 59 个包名称的列表
+packages = [pkg["name"] for pkg in data["packages"]]  # 59 个包名称
 print(f"可用包: {len(packages)}")
 ```
 
@@ -361,7 +361,7 @@ print(f"可用包: {len(packages)}")
 
 ```python
 # 获取 miappe 包字段
-response = requests.get("http://localhost:8083/api/package", params={"name": "miappe"})
+response = requests.get("http://localhost:8083/api/packages/miappe")
 package_data = response.json()
 
 print(f"包: {package_data['packageName']}")
@@ -383,7 +383,7 @@ def get_mandatory_fields(package_data):
     ]
 
 # 获取 miappe 包
-response = requests.get("http://localhost:8083/api/package", params={"name": "miappe"})
+response = requests.get("http://localhost:8083/api/packages/miappe")
 package_data = response.json()
 
 mandatory_fields = get_mandatory_fields(package_data)
@@ -403,7 +403,7 @@ def group_fields_by_sheet(package_data):
         grouped[sheet].append(field)
     return grouped
 
-response = requests.get("http://localhost:8083/api/package", params={"name": "miappe"})
+response = requests.get("http://localhost:8083/api/packages/miappe")
 package_data = response.json()
 
 fields_by_sheet = group_fields_by_sheet(package_data)
@@ -420,13 +420,13 @@ for sheet, fields in fields_by_sheet.items():
 | 方面 | 之前 | 当前 |
 |------|------|------|
 | `/api/terms` | 返回 HTML | ✅ 返回 JSON 并支持过滤 |
-| `/api/packages` | 返回所有字段 (2689) | ❌ 不可用 |
-| `/api/package` | 不可用 | ✅ 新增 - 查询特定包 |
-| 包端点 | N/A | 使用查询参数 `?name={package}` |
+| `/api/packages` | 返回所有字段 (2689) | ✅ 返回 package 摘要（名称、描述、层级、字段统计） |
+| `/api/packages/{name}` | N/A | ✅ 单个 package 完整字段的标准端点 |
+| `/api/package` | 不可用 | 兼容别名（详情用 `?name={package}`） |
 
 ### 最佳实践
 
-1. **使用 `/api/package?name={name}`** 而不是获取所有字段并在客户端过滤
+1. **使用 `/api/packages/{name}`** 而不是获取所有字段并在客户端过滤
    - 减少约 98% 的数据传输
    - 更快的响应时间
 

@@ -12,7 +12,8 @@ cp env.example .env
 
 #### 编辑 `.env` 文件
 ```bash
-# LangSmith 配置（必需）
+# LangSmith 配置（可选；需同时设置开关和 API key 才会开启追踪）
+LANGCHAIN_TRACING_V2=true
 LANGSMITH_API_KEY=your_actual_langsmith_api_key
 LANGSMITH_PROJECT=fairifier-test
 LANGSMITH_ENDPOINT=https://api.smith.langchain.com
@@ -145,7 +146,8 @@ mamba activate FAIRiAgent
 
 # 设置 LangSmith 环境变量（如果没有 .env 文件）
 export LANGCHAIN_TRACING_V2=true
-export LANGCHAIN_PROJECT=fairifier-cli-test
+export LANGSMITH_PROJECT=fairifier-cli-test
+export LANGSMITH_USE_FAIR_NAMING=false  # 默认 true 时项目名为 fairifier-cli-<provider>-<model>-<时间戳>
 export LANGSMITH_API_KEY=your_key_here
 
 # 运行 CLI
@@ -180,7 +182,7 @@ python -m fairifier.cli process examples/inputs/my_test_doc.txt \
 
 ### CLI 输出示例
 
-你会看到类似这样的输出：
+你会看到类似这样的输出（节选，省略了部分步骤）：
 
 ```
 ======================================================================
@@ -305,20 +307,24 @@ https://smith.langchain.com/
 ### 3. 查看 Traces
 你会看到完整的执行链：
 ```
-FAIRifierLangGraphApp
+<文档名> | <provider>:<model> | <MinerU 或 PyMuPDF>
 ├─ ReadFile
-├─ DocumentParser → LLM.ExtractDocumentInfo
-├─ Critic.EvaluateDocumentParsing
-├─ PlanWorkflow（输出 special_instructions）
-├─ KnowledgeRetriever
-│  ├─ LLM.SelectPackages
-│  └─ LLM.SelectFieldsByISASheet
-├─ Critic.EvaluateKnowledgeRetrieval
-├─ JSONGenerator
-│  ├─ LLM.SelectRelevantFields
-│  └─ LLM.GenerateMetadata
-└─ Critic.EvaluateJSONGeneration
+├─ IndexSources
+├─ SectionMapReduce
+├─ Orchestrate
+│  ├─ DocumentParser → LLM.ExtractDocumentInfo
+│  ├─ Critic
+│  ├─ PlanWorkflow（输出 special_instructions）
+│  ├─ KnowledgeRetriever
+│  ├─ Critic
+│  ├─ EntityStructurePlanner ∥ JSONGenerator → LLM.GenerateMetadataJSON
+│  └─ Critic
+├─ IsaMatrixCompiler
+├─ AutoRepair
+└─ Finalize
 ```
+
+ISAValueMapper 在 Orchestrate 内运行，没有单独的 span，它的 LLM 调用显示为 Orchestrate 下的子 run。
 
 ### 4. 深入分析
 - 点击任何步骤查看详细信息
@@ -344,22 +350,25 @@ grep "Critic" run.log  # 查找 Critic 评估
 ### 2. 查看 LLM 响应
 ```bash
 # 查看所有 LLM 交互（现在包括所有 LLM 调用，包括 Critic 评估）
-cat output_*/llm_responses.json | jq '.[] | {operation, prompt_length, timestamp, response: .response[0:200]}'
+cat output_*/logs/llm_responses.json | jq '.[] | {operation, prompt_length, timestamp, response: .response[0:200]}'
 
 # 查看特定操作
-cat output_*/llm_responses.json | jq '.[] | select(.operation == "extract_document_info")'
+cat output_*/logs/llm_responses.json | jq '.[] | select(.operation == "extract_document_info")'
 
 # 查看 Critic 评估
-cat output_*/llm_responses.json | jq '.[] | select(.operation | startswith("critic."))'
+cat output_*/logs/llm_responses.json | jq '.[] | select(.operation | startswith("critic_"))'
 
 # 查看所有操作类型
-cat output_*/llm_responses.json | jq '[.[] | .operation] | unique'
+cat output_*/logs/llm_responses.json | jq '[.[] | .operation] | unique'
 ```
 
 ### 3. 检查执行历史
 ```bash
-# 如果使用 test_reflective_workflow.py
-cat output_*/workflow_results.json | jq '.execution_history[] | {
+# 每个 agent 的尝试次数和成功/失败（工作流报告）
+cat output_*/reports/workflow_report.json | jq '.execution_summary.agents_executed, .retry_analysis'
+
+# 每次尝试的 Critic 决策（processing_log.jsonl 中的 critic_evaluation 事件）
+cat output_*/logs/processing_log.jsonl | jq 'select(.event == "critic_evaluation") | {
   agent: .agent_name,
   attempt: .attempt,
   decision: .critic_evaluation.decision,
@@ -371,8 +380,8 @@ cat output_*/workflow_results.json | jq '.execution_history[] | {
 ### 4. 检查 Critic 反馈
 ```bash
 # 查看所有 Critic 评估
-cat output_*/workflow_results.json | jq '.execution_history[] | 
-  select(.critic_evaluation != null) | 
+cat output_*/logs/processing_log.jsonl | jq 'select(.event == "critic_evaluation") |
+  select(.critic_evaluation != null) |
   {
     agent: .agent_name,
     decision: .critic_evaluation.decision,
@@ -537,17 +546,19 @@ python -m fairifier.cli process examples/inputs/methods_test.txt --verbose
 ### 查看重试和决策信息
 
 ```bash
-# 查看执行历史中的 Critic 决策
-cat output_*/workflow_results.json | jq '.execution_history[] | {
+# 查看每次尝试的 Critic 决策
+cat output_*/logs/processing_log.jsonl | jq 'select(.event == "critic_evaluation") | {
   agent: .agent_name,
   attempt: .attempt,
   decision: .critic_evaluation.decision,
-  score: .critic_evaluation.score,
-  needs_review: .needs_human_review
+  score: .critic_evaluation.score
 }'
 
+# 是否需要人工审查
+cat output_*/reports/workflow_report.json | jq '.execution_summary.needs_human_review'
+
 # 查看所有 Critic 评估（从 llm_responses.json）
-cat output_*/llm_responses.json | jq '.[] | select(.operation | startswith("critic.")) | {
+cat output_*/logs/llm_responses.json | jq '.[] | select(.operation | startswith("critic_")) | {
   operation,
   timestamp,
   response_length: (.response | length)

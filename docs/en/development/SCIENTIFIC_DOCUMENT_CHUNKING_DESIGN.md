@@ -1,6 +1,10 @@
 # Scientific Document Chunking & Sectioning Design
 
-> **Status: PROPOSED — companion to
+> **Status: IMPLEMENTED** in `fairifier/services/chunking.py` (run by the
+> `index_sources` graph node; its sections feed `section_map_reduce`). Where this design and the code differ,
+> the code is authoritative.
+>
+> **Originally proposed as a companion to
 > [HYBRID_RETRIEVAL_AND_COVERAGE_UPGRADE_PLAN.md](HYBRID_RETRIEVAL_AND_COVERAGE_UPGRADE_PLAN.md)
 > Workstream A.** This document replaces that plan's earlier, underspecified
 > "heading-aware Markdown split" description with a concrete design grounded
@@ -34,6 +38,11 @@ text, searchable by `grep_sources()` as noisy prose, invisible to
 separate workstream, because the fix is "route MinerU's table blocks through
 the same table-extraction code path," which is naturally a chunking-time
 decision.
+
+*Current behaviour:* tables in MinerU-converted PDFs and in Markdown/HTML
+inputs are now extracted into header-labelled rows
+(`fairifier/services/publication_tables.py`) and written to
+`workspace/source_workspace/tables/*.jsonl`, so `search_table()` covers them.
 
 ---
 
@@ -144,7 +153,7 @@ sample rows), reusing the existing table-extraction path untouched.
 | fallback overlap | 64 tokens (~15%) | Used only when a single block must be split by tokens; natural block boundaries otherwise do not need overlap |
 | section target | 2,400 approximate LLM tokens | Good size for one Methods/Results subsection |
 | section soft cap | 3,200 approximate LLM tokens | Over cap: split at nearest paragraph/block boundary |
-| max sections per run | 80 initial default | Prevents runaway cost on huge zip bundles; after prioritization/dedup (§7), not before |
+| max sections per run | 0 (no cap) | `FAIRIFIER_MAPREDUCE_MAX_SECTIONS`; a positive value is an optional cost ceiling that keeps the first N sections in pipeline order (§7) |
 | map-reduce worker concurrency | 5 initial default | Matches existing batch-evaluation concurrency pattern; tune with provider rate limits |
 
 These are starting values, not magic constants. Tune them against
@@ -367,13 +376,12 @@ Fallback rules:
 ## 10. Artifacts consumed by the agent harness and evaluation
 
 Chunking/indexing must write deterministic run artifacts, not only transient
-Qdrant state. Required files under `source_workspace/`:
+Qdrant state. Files under `workspace/source_workspace/`:
 
 | Artifact | Purpose |
 |---|---|
-| `chunks/block_manifest.jsonl` | One `DocBlock` per line; debug MinerU/fallback parsing and page/heading metadata |
-| `chunks/chunk_manifest.jsonl` | One `SourceChunk` per line; used by evaluation to count chunks/section types without querying Qdrant |
-| `chunks/section_manifest.jsonl` | One `DocSection` per line; source of section coverage denominators |
+| `chunks/chunks.jsonl` | One `SourceChunk` per line; used by evaluation to count chunks/section types without querying Qdrant |
+| `chunks/sections.jsonl` | One `SourceSection` per line; source of section coverage denominators |
 | `evidence_store.jsonl` | Evidence items exported from Qdrant for audit, tests, and Qdrant-outage fallback |
 | `tables/*.jsonl` | Existing table path, extended to include parsed in-PDF tables |
 

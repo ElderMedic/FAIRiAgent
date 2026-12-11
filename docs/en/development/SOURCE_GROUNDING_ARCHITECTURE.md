@@ -1,6 +1,6 @@
 # Source Grounding and Provenance Architecture
 
-> **Last updated: 2026-09-10**
+> **Last updated: 2026-12-11**
 > Covers source workspace grounding and upstream candidate consensus
 > (formerly a separate `UPSTREAM_CANDIDATE_MERGING.md`).
 
@@ -10,17 +10,19 @@ the tests that lock both. User-facing artifact layout is in
 
 ---
 
-## Current State (v1.4.0)
+## Current State (v3.0.0)
 
 Source preservation is implemented in `fairifier/services/source_workspace.py`.
 Runs materialize:
 
-- `source_workspace/source_manifest.json`: source ids, paths, methods, roles,
-  sizes, and table references.
-- `source_workspace/source_workspace.md`: compact inventory for agents and
-  reports.
-- `source_workspace/sources/source_*.md`: full source text or MinerU markdown.
-- `source_workspace/tables/*.jsonl`: full table rows for CSV/TSV/Excel inputs.
+- `workspace/source_workspace/source_manifest.json`: source ids, paths, methods,
+  roles, sizes, and table references.
+- `workspace/source_workspace/source_workspace.md`: compact inventory for agents
+  and reports.
+- `workspace/source_workspace/sources/source_*.md`: full source text or MinerU
+  markdown.
+- `workspace/source_workspace/tables/*.jsonl`: full table rows for CSV/TSV/Excel
+  inputs and for tables parsed from PDF (MinerU), Markdown and HTML sources.
 
 Single-file runs use the same structure with one source.  Directory and zip
 inputs create one source per supported file.  Files starting with `mineru_` are
@@ -67,7 +69,7 @@ Verified outcome on the earthworm dataset (v1.4.0, qwen3.6:35b):
   redefine locally.
 - `fairifier/services/source_workspace.py`: workspace materialization, loading,
   text grep, source span reads, and table search.
-- `fairifier/graph/langgraph_app.py`: file ingestion, bundle prioritization, and
+- `fairifier/graph/nodes.py`: file ingestion, bundle prioritization, and
   serialized workspace metadata attachment.
 - `fairifier/agents/document_parser.py`: deep-agent seed files include workspace
   inventory and source files.
@@ -149,7 +151,7 @@ Compile check:
 mamba run -n FAIRiAgent python -m compileall -q \
   fairifier/utils/grounding.py \
   fairifier/services/source_workspace.py \
-  fairifier/graph/langgraph_app.py \
+  fairifier/graph/nodes.py \
   fairifier/agents/document_parser.py \
   fairifier/agents/json_generator.py \
   fairifier/validation/metadata_json_format.py \
@@ -175,19 +177,13 @@ Items from the v1.3.x phase, now resolved:
 
 ---
 
-## Next Phase: Identifier Completeness and ISA Structural Repair
+## Identifier Completeness and ISA Structure
 
-Suggested scope for the next development phase:
-
-1. **Deterministic identifier generation**: synthesize `sample identifier` and
-   `observation unit identifier` when source documents don't supply them (e.g.
-   `{study_id}_sample_{row_index}`), to eliminate the two standing FAIR/ISA
-   format errors.
-2. **Multi-value field normalisation**: `collection date` currently carries
-   semicolon-separated values; enforce single-value constraint by selecting a
-   representative date or restructuring into multiple sample rows.
-3. **ISA structural repair**: investigate whether mandatory field coverage can
-   reach 100% without hallucinating content.
+Record identities and row structure now come from the entity pipeline.
+`EntityStructurePlanner` owns record identities, cardinality and parent links,
+so per-record values such as collection dates land on their own planned rows.
+`IsaMatrixCompilerNode` then deterministically compiles the ISA columns×rows
+matrix from the plan. See [ARCHITECTURE_AND_FLOW.md](../ARCHITECTURE_AND_FLOW.md).
 
 ---
 
@@ -211,4 +207,4 @@ Suggested scope for the next development phase:
   deletion of the existing reliable path. Until it lands, this guardrail
   still applies to any change made outside that plan's scope.
 - Keep single-file behavior compatible by treating it as a one-source workspace.
-- Avoid broad refactors in `langgraph_app.py`; prefer focused helpers and tests.
+- Avoid broad refactors in `fairifier/graph/nodes.py`; prefer focused helpers and tests.

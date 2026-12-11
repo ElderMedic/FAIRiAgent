@@ -1,6 +1,6 @@
 # Paper & Evaluation Asset Map
 
-All manuscript and seminar quantitative assets live under this directory.
+All manuscript and seminar quantitative assets live under this directory. Git ignores the asset folders below; the commands under *Regenerate pipeline* rebuild the manifest, figures and tables.
 
 ```
 paper_experiments_v1/
@@ -28,9 +28,6 @@ python evaluation/paper_experiments_v1/generate_figures.py
 
 # 3. Tables
 python evaluation/paper_experiments_v1/generate_tables.py
-
-# 4. Push figures to slide app
-python evaluation/paper_experiments_v1/sync_presentation_assets.py
 ```
 
 ## Path helpers

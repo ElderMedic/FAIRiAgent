@@ -27,10 +27,10 @@ values to keep. A positive value is only an operator cost ceiling. Parameter his
 
 ## Local package injection
 
-Runtime manifests and machine/provider environment files belong in `runtime/`,
-not beside run outputs. Use project-relative dataset and package paths in shared
-manifests. Host-specific environment files may contain credentials and remain
-internal; sharing between development hosts does not authorize a Git push.
+Runtime manifests and machine/provider environment files belong in a `runtime/`
+folder that you create here, not beside run outputs. Use project-relative
+dataset and package paths in manifests. Host-specific environment files may
+contain credentials; do not commit them.
 
 `packages/petase_enzyme_engineering_package.json` is a temporary PETase field
 package. Its canonical home is the public `fairds-metadata` repository. This

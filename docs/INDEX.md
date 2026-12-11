@@ -4,7 +4,7 @@
 [repository README](../README.md). Do not treat historical plans or archive
 notes as the current product contract.
 
-**Last updated:** 2026-10-16
+**Last updated:** 2026-12-11
 
 ---
 
@@ -69,12 +69,8 @@ publication condition names).
 | [Harness](../evaluation/harness/README.md) | Manifests and run index |
 | [Config](../evaluation/config/README.md) | Env templates and aliases |
 | [Expected outcomes](../evaluation/expected_outcomes/README.md) | Local fixture protocol |
-| [Dataset notes](../evaluation/datasets/DATASET_README.md) | What the corpus is |
 | [Analysis](../evaluation/analysis/README.md) | How to inspect a run |
 | [Run catalog](../evaluation/reports/README.md#run-catalog) | Local inventory of evaluation and output runs |
-
-Campaign scores, dashboards, and manuscript drafts stay local and are not
-catalogued here.
 
 ---
 
@@ -83,10 +79,8 @@ catalogued here.
 - `fairifier/`, `frontend/`, and `tests/` contain implementation and tests.
 - `evaluation/scripts/`, `evaluation/evaluators/`, `evaluation/schemas/`, and
   `evaluation/config/` contain evaluation tooling and shared contracts.
-- `evaluation/datasets/annotated/` holds the current collection index and
-  per-document values; `raw/` holds source assets and `history/` retains earlier
-  annotation versions. See the [dataset README](../evaluation/datasets/DATASET_README.md)
-  for the current inventory and frozen benchmark split.
+- `evaluation/datasets/annotated/` holds annotated reference metadata for
+  evaluation.
 - `evaluation/runs/` and `output/` hold run artifacts. Keep run-directory names
   and source-workspace paths stable so manifests and evidence links resolve.
 - `docs/fairiagent-presentation/exports/` holds local presentation deliverables.
@@ -115,4 +109,4 @@ copies. Web presentation assets may be required by relative links in an export.
 
 ---
 
-Local-only notes (gitignored): `docs/en/development/local/`, `docs/manuscript/`.
+Gitignored working notes: `docs/en/development/local/`, `docs/manuscript/`.

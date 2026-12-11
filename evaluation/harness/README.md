@@ -1,6 +1,6 @@
 # Evaluation Harness
 
-This directory contains a public harness skeleton for private FAIRiAgent evaluation.
+This directory contains the evaluation harness skeleton for FAIRiAgent.
 
 ## Benchmark version 2 contract
 
@@ -109,7 +109,7 @@ mamba run -n FAIRiAgent python -m evaluation.benchmark.annotation_audit \
 ```
 
 The audit reports annotation hashes and differences. `_evidence` is reported
-only as an annotation-policy diagnostic and is never required for PETase GT.
+only as an annotation-policy diagnostic and is never required.
 After the researcher chooses an authoritative source for every overlap, the
 same tool can materialize a lossless, non-overlapping collection:
 
@@ -228,8 +228,9 @@ Do not pass both current collections unchanged: they contain two document IDs
 with different converted annotations. First create an approved, non-overlapping
 collection (and checksum it), then materialize the release.
 
-For a supplemental DATASET_D release, the reporting-roles file maps every core
-instance to `core` and DATASET_D to `supplemental` (or `stress`). The split map and
+For a release with a supplemental collection, the reporting-roles file maps
+every core instance to `core` and each supplemental instance to `supplemental`
+(or `stress`). The split map and
 reporting-role map are separate explicit decisions.
 
 The command only reads and hashes files; it performs no model, endpoint, or
@@ -342,26 +343,22 @@ mamba run -n FAIRiAgent python -m evaluation.benchmark.model_panel \
 
 - `example_manifest.json`: public schema example for case registration.
 - `runner.py`: minimal harness runner entrypoint.
-- `private/`: local-only confidential assets, gitignored.
+- `private/`: case assets, gitignored.
   - `cases/`: source documents and case metadata.
-  - `api_snapshots/`: optional private FAIR-DS / tool snapshots.
+  - `api_snapshots/`: optional FAIR-DS / tool snapshots.
   - `gold/`: expected outputs or evaluator references.
   - `reports/`: local benchmark reports.
 - `runs/`: local run outputs and intermediate artifacts, gitignored.
 
 ## Design Goal
 
-Keep the harness code and evaluation schema in the repository, while keeping:
-- confidential source documents
-- private annotations
-- institutional data
-- local replay fixtures
-
-out of Git.
+Keep the harness code and evaluation schema in the repository. Case documents,
+reference annotations and replay fixtures go in the gitignored `private/`
+folder.
 
 ## Suggested Workflow
 
-1. Register a case in `private/cases/` and mirror its public ID in `example_manifest.json`.
-2. Run the harness locally against the private case set.
-3. Store private outputs under `private/reports/` or `runs/`.
-4. Commit only code, schemas, evaluators, and non-sensitive metrics definitions.
+1. Register a case in `private/cases/` and add its ID to `example_manifest.json`.
+2. Run the harness against the case set.
+3. Store outputs under `private/reports/` or `runs/`.
+4. Commit code, schemas, evaluators, and metric definitions.

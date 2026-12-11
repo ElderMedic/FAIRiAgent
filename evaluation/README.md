@@ -24,9 +24,7 @@ and canonical ground truth in `evaluation/datasets/`, and cross-run audits in
 service databases, or debugging workspaces inside `evaluation/runs/`.
 
 > **Benchmark redesign in progress (2026-07-21).** The authoritative scientific
-> contract is [Evaluation Benchmark Methodology](../docs/en/EVALUATION_METHODOLOGY.md),
-> and the complete maintained work plan is
-> [Evaluation Benchmark Redesign and Implementation Plan](EVALUATION_IMPROVEMENT_PLAN.md).
+> contract is [Evaluation Benchmark Methodology](../docs/en/EVALUATION_METHODOLOGY.md).
 > Commands below describe the current implementation. Its legacy aggregate,
 > compatibility baseline contract, and historical run names must not be
 > presented as benchmark version 2 results.
@@ -42,12 +40,14 @@ longer the publication-facing benchmark structure:
 | Layer 1 field presence | Field recovery / presence axis | Maintain the reusable field/required-field coverage primitives; do not present values-first presence as a complete selection benchmark |
 | Layer 2 value accuracy | GT-wide value score axis | Maintain and extend type-aware matching and entity-aligned scoring; report independent Task-B filling only with a fixed oracle field list |
 | Layer 3 structural/hierarchical evaluation | ISA structural fidelity axis | Maintain sheet, row, identifier, and linkage evaluation; make critical failures explicit gates |
-| Layer 4 novel-field classification | Optional discovery and fabrication diagnostics | Do not use as a primary quality axis; never require or infer ground-truth evidence, especially for PETase |
+| Layer 4 novel-field classification | Optional discovery and fabrication diagnostics | Do not use as a primary quality axis; never require or infer ground-truth evidence |
 
 The old `aggregate_score` and its arithmetic weights remain only for historical
 run reproduction. The new scorecard, Benchmark Success Rate, and geometric
 quality summary are defined in
-[EVALUATION_IMPROVEMENT_PLAN.md](EVALUATION_IMPROVEMENT_PLAN.md). Once the new
+[Evaluation Benchmark Methodology](../docs/en/EVALUATION_METHODOLOGY.md); the
+per-axis thresholds are applied in `evaluation/benchmark/scorer.py` and the
+schemas live in `evaluation/schemas/`. Once the new
 scorer has golden-fixture coverage and a release version, obsolete explanatory
 plans and result summaries can be moved to `evaluation/archive/docs/`; the
 metric implementations themselves should remain until all historical loaders
@@ -65,14 +65,7 @@ mamba run -n FAIRiAgent python evaluation/harness/runner.py \
 ```
 
 Use the asset inventory before a production run and score the persisted run
-index afterwards; see [Evaluation Harness](harness/README.md). The
-development/held-out split is approved in
-`datasets/APPROVED_SPLIT_MAP_20260721.json`; the frozen-panel production
-manifest is now materialized at
-`output/benchmark_v2_20260721_release_prep/production_manifest_20260721.json`.
-Its post-panel release gate passed preparation checks. Executed development
-campaigns and unpublished score packs remain local run artifacts and are not
-part of this public contract.
+index afterwards; see [Evaluation Harness](harness/README.md).
 
 Before scheduling progressive or focused comparisons, audit that the manifest
 conditions differ only in their declared capability group:
@@ -87,9 +80,6 @@ This audit is token-free and fails closed on an undeclared component change.
 The corresponding non-baseline agentic/retrieval campaign is planned and
 executed through `evaluation.benchmark.agentic_campaign`; it defaults to a
 token-free plan and requires `--execute --approval-id` for subprocesses.
-
-The complete transition from token-free preparation to model execution is
-listed in [EXECUTION_CHECKLIST_20260721.md](EXECUTION_CHECKLIST_20260721.md).
 
 Publication baseline context assets are generated explicitly with
 `evaluation.benchmark.context_snapshots`. The token-free compiler uses the
@@ -131,7 +121,7 @@ cp /path/to/papers/*.pdf datasets/raw/
 
 # Generate annotation templates from existing FAIRiAgent outputs
 python scripts/prepare_ground_truth.py generate-template \
-  --fairifier-output ../output/20251116_185736/metadata.json \
+  --fairifier-output ../output/20251116_185736/deliverables/metadata.json \
   --output datasets/annotated/paper_001_template.json
 
 # Annotate papers (interactive guided process)
@@ -246,7 +236,7 @@ The remainder of this README documents the former Layer 1–4 evaluator and
 historical retrieval diagnostics for reproducing old runs. It is not the
 publication-facing benchmark contract. New results must use the six-axis v2
 scorecard, canonical run index, and scientific condition names defined in
-`EVALUATION_IMPROVEMENT_PLAN.md`.
+[Evaluation Benchmark Methodology](../docs/en/EVALUATION_METHODOLOGY.md).
 
 ## Evaluation Metrics
 
@@ -263,9 +253,9 @@ The framework evaluates:
 
 For the legacy Layer 4 diagnostics, “evidence-grounded” means that the system
 output can be checked against source text or the FAIR-DS vocabulary. It does not
-mean that the ground-truth annotation contains evidence spans. In particular,
-PETase ground truth has no evidence annotation and must not be augmented for
-this diagnostic.
+mean that the ground-truth annotation contains evidence spans. Some reference
+collections carry no evidence spans; `_evidence` is never required or
+reconstructed.
 
 ### Layer 1 headline metrics (metadata extraction)
 
@@ -285,6 +275,20 @@ from the headline score.
 | `missing_fields` / `missing_required_fields` | lists from `CompletenessEvaluator` | Which GT names were not extracted |
 | `gt_field_populated_rate` | GT fields with any non-empty value / total GT | Fill rate (not value correctness) |
 
+Completeness can also be reported over catalogue fields only: GT fields whose
+label is a term of the FAIR-DS catalogue or of a local package. A run that
+fills only catalogue fields cannot cover the other GT fields, so the `all`
+figure has a ceiling below 1. `score_catalogue_completeness.py` reports both
+`all` and `catalogue` completeness from `evaluate_outputs.py` results; it reads
+the catalogue terms from the FAIR-DS API (`--fairds`, default
+`http://localhost:8083`):
+
+```bash
+python evaluation/scripts/score_catalogue_completeness.py \
+  --results <run-dir>/results/evaluation_results.json --model <model-key> \
+  --out catalogue_completeness.json [--md catalogue_completeness.md]
+```
+
 **Diagnostic only (do not use as metadata-extraction headline):**
 
 | Metric | Why diagnostic |
@@ -303,7 +307,11 @@ Layer 2 scores **how similar each extracted value is to GT**, on a continuous
 ID formats, paraphrased titles, shorthand enzyme names) receive **partial
 credit** via graded scorers in ``evaluation/evaluators/_value_matching.py`` --
 they are not forced into binary right/wrong except for strict controlled
-vocabulary (``categorical``) fields.
+vocabulary (``categorical``) fields. Numeric values are compared as complete
+quantities with units: values in different units of the same dimension are
+converted before comparison, with full credit within 2% relative error and
+graded partial credit up to 10%. A different dimension scores 0, and an
+unrecognized unit must match the reference unit text.
 
 **Report these as GT-wide Layer 2 headline numbers:**
 
@@ -341,7 +349,7 @@ layer/aspect it measures**, and **how non-GT fields are treated**.
 | `row_count_ratio` | `pred_rows / gt_rows` across multi-row sheets | Layer 3b diagnostic -- quickly separates over-fragmentation (`>>1`) from granularity mismatch (`≈1` but low F1) | n/a |
 | `value_accuracy_given_correct_structure` | Layer-2 value scoring recomputed only within correctly-aligned row pairs | Layer 3 diagnostic -- isolates value errors from alignment errors | n/a |
 | `missing_field_rate_given_correct_structure` / `wrong_value_rate_given_correct_structure` | within aligned pairs: fraction of GT fields missing in pred vs present but wrong | Layer 3 diagnostic -- separates sparse rows from wrong values | n/a |
-| `row_alignment_by_sheet.*.diagnostics` | per-sheet unmatched rows, avg fields/row, `fragmentation_hint` | Layer 3b drill-down for debugging petase-style fragmentation | n/a |
+| `row_alignment_by_sheet.*.diagnostics` | per-sheet unmatched rows, avg fields/row, `fragmentation_hint` | Layer 3b drill-down for debugging row fragmentation | n/a |
 | `discovery_rate` | (evidence-grounded, in-FAIR-DS-vocabulary non-GT fields) / (# GT fields) | Layer 4 -- **not penalized**; genuinely useful novel fields | n/a |
 | `untracked_insight_rate` | (evidence-grounded, out-of-vocabulary non-GT fields) / (# GT fields) | Layer 4 -- neutral; candidates for future schema/package extension ("may inspire researchers") | n/a |
 | `precision_excl_discoveries` | `TP / (TP + unsupported_fabrication_count)` | Layer 4 -- fabrication-adjusted precision; **only** ungrounded extra fields are penalized, not all extras | Grounded extras excluded from the penalty; ungroundable (no source text available) excluded from both numerator and denominator |
@@ -370,9 +378,7 @@ needed for values, not only whether a field appears in `metadata.json`.
 
 **Implemented:** `RetrievalCoverageEvaluator`, `evaluation/analysis/analyzers/retrieval_coverage.py`,
 `evaluation/scripts/run_retrieval_shadow_pilot.py`, and env knobs in
-`evaluation/config/env.evaluation.template`. Local shadow-gate repro configs:
-`env.evaluation.shadow` + `deepseek_v4-flash_v1.4.0_fairds8083_localpkg_shadow.env`
-(see plan §10.2).
+`evaluation/config/env.evaluation.template` (see plan §10.2).
 
 Core metrics:
 
@@ -511,8 +517,8 @@ Based on meeting feedback (2026-01-16), we implemented major evaluation improvem
 ```bash
 # Run improved analysis on existing runs
 python evaluation/scripts/run_improved_analysis.py \
-  --runs-dir evaluation/runs/ollama_20260129 \
-  --ground-truth evaluation/datasets/annotated/ground_truth_filtered.json \
+  --runs-dir <runs-dir> \
+  --ground-truth <merged-ground-truth.json> \
   --output-dir evaluation/analysis/improved_output
 
 # Outputs:
@@ -520,6 +526,8 @@ python evaluation/scripts/run_improved_analysis.py \
 # - tables/ - CSV data for supplementary materials  
 # - ANALYSIS_SUMMARY.md - Key findings and insights
 ```
+
+`<merged-ground-truth.json>` is the output of the merge step in section 2.
 
 **Generated Visualizations:**
 - Field presence matrices (with category coloring)
@@ -535,8 +543,6 @@ python evaluation/scripts/run_improved_analysis.py \
 - Stability analysis explains consistency patterns
 - Package selection demonstrates domain understanding
 
-See `evaluation/EVALUATION_IMPROVEMENT_PLAN.md` for complete specification.
-
 ---
 
 ## Notes
@@ -544,7 +550,8 @@ See `evaluation/EVALUATION_IMPROVEMENT_PLAN.md` for complete specification.
 - All runs are organized by model and document: `runs/{model_name}/{document_id}/run_X/`
 - Ad hoc / tiny smoke batches (e.g. early `api_20260116_*` single-dir runs, `openai_test`) are kept under `runs/archive/` so the top-level `runs/` list stays readable.
 - Each run directory contains:
-  - `metadata.json`: Extracted metadata (older runs may use `metadata_json.json`)
+  - `deliverables/metadata.json`: Extracted metadata (older runs: flat `metadata.json` or `metadata_json.json`)
+  - `reports/workflow_report.json`: Workflow report
   - `eval_result.json`: Evaluation results
   - `cli_output.txt`: CLI execution log
 - Analysis automatically discovers and aggregates all runs
@@ -582,7 +589,7 @@ This ensures:
 To test memory learning effects, modify project-id to share memory:
 
 ```python
-# Edit run_batch_evaluation.py line 438:
+# Edit the `pid = ...` assignment in run_batch_evaluation.py:
 --project-id f"eval_{config_name}_{doc_id}"  # Shared across runs
 
 # This allows analyzing:
@@ -598,7 +605,7 @@ To test memory learning effects, modify project-id to share memory:
 | **Warm Start** | Accumulated | 75-85% |
 | **10+ Runs** | Rich | 80-90% |
 
-For more details, see `../docs/MEMORY_GUIDE.md` and `EVALUATION_UPDATE_v122.md`.
+For more details, see `../docs/MEMORY_GUIDE.md`.
 
 ---
 

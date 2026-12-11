@@ -1,4 +1,4 @@
-"""Minimal runner skeleton for private FAIRiAgent evaluation harnesses."""
+"""Minimal runner skeleton for FAIRiAgent evaluation harnesses."""
 
 from __future__ import annotations
 

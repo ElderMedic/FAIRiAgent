@@ -23,22 +23,28 @@ To trace your FAIRiAgent runs to LangSmith, follow these steps:
 Create or open your `.env` file in the project root and add the following lines (replacing `"your_api_key_here"` with your actual key):
 
 ```bash
-# Enable LangChain tracing
+# Enable LangChain tracing (opt-in flag)
 export LANGCHAIN_TRACING_V2="true"
 
 # Paste your API key
-export LANGCHAIN_API_KEY="your_api_key_here"
+export LANGSMITH_API_KEY="your_api_key_here"
 
 # Set a project name for trace grouping (default is "fairifier")
-export LANGCHAIN_PROJECT="fairifier-testing"
+export LANGSMITH_PROJECT="fairifier-testing"
+
+# Use LANGSMITH_PROJECT as-is instead of the generated
+# fairifier-cli-<provider>-<model>-<timestamp> name
+export LANGSMITH_USE_FAIR_NAMING="false"
 
 # (Optional) Endpoint URL, defaults to LangSmith SaaS
-export LANGCHAIN_ENDPOINT="https://api.smith.langchain.com"
+export LANGSMITH_ENDPOINT="https://api.smith.langchain.com"
 ```
+
+Tracing is off by default. It turns on only when an opt-in flag (`LANGCHAIN_TRACING_V2`, `LANGSMITH_TRACING` or `LANGSMITH_ENABLE`) and `LANGSMITH_API_KEY` are both set; an API key alone does not enable it. `LANGSMITH_DISABLE=1` turns tracing off even when the other variables are set. With `LANGSMITH_USE_FAIR_NAMING` left at its default (`true`), the CLI names the project `fairifier-cli-<provider>-<model>-<timestamp>` and prints it at startup; use that name in the steps below instead of `fairifier-testing`.
 
 ### 3. Run the Program
 
-No extra Python wrapper script is required. When tracing environment variables are exported, any standard FAIRiAgent execution will automatically push tracing logs to LangSmith:
+No extra Python wrapper script is required. When the tracing environment variables above are exported, a standard FAIRiAgent run pushes traces to LangSmith:
 
 ```bash
 # Run metadata extraction CLI
@@ -46,10 +52,9 @@ python run_fairifier.py process examples/inputs/sample_study.txt
 
 # Or run API / Web UI mode
 python run_fairifier.py webui
-
-# Or run the regression tests
-pytest tests/
 ```
+
+The test suite (`pytest tests/`) always runs with tracing off and does not send traces.
 
 ---
 
@@ -59,13 +64,19 @@ Once a run completes, log into your [LangSmith Dashboard](https://smith.langchai
 
 ### 1. Trace Trees (Run Trajectories)
 A hierarchical visualization of the LangGraph multi-agent execution steps:
-*   `FAIRifierLangGraphApp` (the root graph)
-    *   `read_file` (Node)
-    *   `parse_document` (Node) → `Critic` (LLM-as-Judge Evaluator)
-    *   `plan_workflow` (Node)
-    *   `retrieve_knowledge` (Node) → `Critic`
-    *   `generate_json` (Node) → `Critic` (Hard-gate schema validation)
-    *   `finalize` (Node)
+*   `<document> | <provider>:<model> | <MinerU or PyMuPDF>` (the root graph run)
+    *   `ReadFile` (`read_file` node)
+    *   `IndexSources` (`index_sources` node)
+    *   `SectionMapReduce` (`section_map_reduce` node)
+    *   `Orchestrate` (`orchestrate` node), which runs the agents:
+        *   `DocumentParser` → `LLM.ExtractDocumentInfo`, then `Critic` (LLM-as-Judge Evaluator)
+        *   `PlanWorkflow`
+        *   `KnowledgeRetriever` → `Critic`
+        *   `EntityStructurePlanner` ∥ `JSONGenerator` → `LLM.GenerateMetadataJSON`, then `Critic` (Hard-gate schema validation)
+        *   ISAValueMapper has no span of its own; its LLM calls appear as child runs under `Orchestrate`
+    *   `IsaMatrixCompiler` (`isa_matrix_compiler` node)
+    *   `AutoRepair` (`auto_repair` node)
+    *   `Finalize` (`finalize` node)
 
 ### 2. Inner-Loop Logs (ReAct Tools)
 Expand any agent node (like `KnowledgeRetriever`) to inspect:
@@ -95,7 +106,8 @@ pip install langgraph-cli
 
 # Start dev server
 langgraph dev
-# Open the local web studio at http://localhost:8123
+# The API server runs at http://localhost:2024
+# Open the studio at https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024
 ```
 
 ---

@@ -2,7 +2,8 @@
 
 Overlay env files applied on top of a model's base env (which holds endpoints
 and keys). They remove test-era caps so the models run at their documented
-capacity. Pass one with `run_petase_parallel.py --overlay <file>`.
+capacity. You create these files yourself; `*.env` files under
+`evaluation/config/` are gitignored.
 
 Sources for the model limits (checked 2026-11-18):
 - Qwen3.8-27B model card: 262,144-token native context; reasoning up to

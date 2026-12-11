@@ -1,11 +1,24 @@
 # Agent skills (Anthropic-style `SKILL.md`)
 
-Inner-loop agents (**DocumentParser**, **KnowledgeRetriever**) load skills into a virtual workspace:
+Inner-loop agents (**DocumentParser**, **KnowledgeRetriever**, **BioMetadataAgent**, **ISAValueMapper**) load skills into a virtual workspace:
 
 - **`/workspace/skills_catalog.md`** — YAML frontmatter summary (`name`, `description`, `when_to_use`) for every skill entrypoint.
 - **`/skills/...`** — Full markdown bodies: each `SKILL.md` plus other `*.md` in the same skill folder (see `fairifier/skills/__init__.py` for caps and nested-skill rules).
 
 Requires **`FAIRIFIER_ENABLE_DEEP_AGENTS`** (default on) and the `deepagents` dependency.
+
+## Prompt injection for single-call stages (`applies_to`)
+
+The **EntityStructurePlanner**, the **ISAValueMapper** mapping calls and its record review are single-call stages that cannot open files. A skill markdown file reaches their prompts only when its frontmatter sets `applies_to`:
+
+```yaml
+applies_to: [planner, mapper, record_review]
+```
+
+- Allowed values: `planner`, `mapper`, `record_review` (a single string also works).
+- Opt-in is per file: each `.md` file (a `SKILL.md` or a sibling file) needs its own `applies_to`. Files without the key are never injected; they stay available through the catalog only.
+- Within a skill folder, `SKILL.md` is placed before its sibling files.
+- The injected text for one stage is capped at 8000 characters; longer text is truncated with a warning.
 
 ## Built-in examples (good for demos)
 
@@ -39,6 +52,8 @@ These ship under `fairifier/skills/domain/` and appear in the virtual tree as be
 name: my-lab-metadata
 description: Short line about what this skill does and what metadata it improves.
 when_to_use: Use when documents mention X, Y, or Z (be specific).
+# Optional: inject this file's body into single-call stage prompts.
+# applies_to: [planner, mapper, record_review]
 ---
 
 # My lab — metadata playbook

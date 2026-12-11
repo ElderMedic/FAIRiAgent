@@ -433,10 +433,10 @@ print(f"Found {data['total']} terms related to sampling")
 ### Get List of All Packages
 
 ```python
-response = requests.get("http://localhost:8083/api/package")
+response = requests.get("http://localhost:8083/api/packages")
 data = response.json()
 
-packages = data["packages"]  # List of 59 package names
+packages = [pkg["name"] for pkg in data["packages"]]  # 59 package names
 print(f"Available packages: {len(packages)}")
 ```
 
@@ -444,7 +444,7 @@ print(f"Available packages: {len(packages)}")
 
 ```python
 # Get miappe package fields
-response = requests.get("http://localhost:8083/api/package", params={"name": "miappe"})
+response = requests.get("http://localhost:8083/api/packages/miappe")
 package_data = response.json()
 
 print(f"Package: {package_data['packageName']}")
@@ -466,7 +466,7 @@ def get_mandatory_fields(package_data):
     ]
 
 # Get miappe package
-response = requests.get("http://localhost:8083/api/package", params={"name": "miappe"})
+response = requests.get("http://localhost:8083/api/packages/miappe")
 package_data = response.json()
 
 mandatory_fields = get_mandatory_fields(package_data)
@@ -486,7 +486,7 @@ def group_fields_by_sheet(package_data):
         grouped[sheet].append(field)
     return grouped
 
-response = requests.get("http://localhost:8083/api/package", params={"name": "miappe"})
+response = requests.get("http://localhost:8083/api/packages/miappe")
 package_data = response.json()
 
 fields_by_sheet = group_fields_by_sheet(package_data)
@@ -503,9 +503,9 @@ for sheet, fields in fields_by_sheet.items():
 | Aspect | Previous | Current |
 |--------|----------|---------|
 | `/api/terms` | Returned HTML | ✅ Returns JSON with filtering support |
-| `/api/packages` | Returned all fields (2689) | ❌ Not available |
-| `/api/package` | Not available | ✅ New - query specific packages |
-| Package endpoint | N/A | Uses query parameter `?name={package}` |
+| `/api/packages` | Returned all fields (2689) | ✅ Package summaries (name, description, levels, field counts) |
+| `/api/packages/{name}` | N/A | ✅ Canonical full metadata for one package |
+| `/api/package` | Not available | Legacy alias (`?name={package}` for detail) |
 
 ### Best Practices
 

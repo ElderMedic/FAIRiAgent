@@ -1,7 +1,7 @@
 # FAIRiAgent REST API Manual
 
-**Version**: 2.1.0  
-**Last Updated**: 2026-07-14  
+**Version**: 3.0.1  
+**Last Updated**: 2026-12-11  
 **Base path**: `/api/v1`
 
 The FAIRiAgent Web UI is backed by a FastAPI application (`fairifier.apps.api`). All versioned routes live under `/api/v1`. Interactive OpenAPI docs are served at `/docs` on the same host and port as the API.
@@ -117,7 +117,7 @@ curl -s 'http://localhost:8000/api/v1/fairds/statistics?refresh=false&top=10' | 
 | `project_name` | string | Optional display name |
 | `config_overrides` | string (JSON) | Per-run overrides (see below) |
 | `demo` | bool | Enable demo-mode workflow shortcuts |
-| `sample_document` | string | Demo document key (e.g. `earthworm_paper`) instead of upload |
+| `sample_document` | string | Demo document key (e.g. `earthworm_quickstart`) instead of upload |
 
 Provide **either** uploaded file(s) **or** `sample_document`, not both.
 
@@ -133,7 +133,7 @@ SESSION_ID="$(uuidgen)"
 curl -s -X POST http://localhost:8000/api/v1/projects \
   -H "X-FAIRifier-Session-Id: ${SESSION_ID}" \
   -H "X-FAIRifier-Session-Started-At: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -F "file=@examples/inputs/earthworm_4n_paper_bioRXiv.pdf" \
+  -F "file=@examples/quickstart/earthworm_4n_paper_bioRxiv.md" \
   -F 'project_name=Earthworm test' | jq
 ```
 
@@ -144,7 +144,7 @@ curl -s http://localhost:8000/api/v1/demo-options | jq '.documents'
 
 curl -s -X POST http://localhost:8000/api/v1/projects \
   -H "X-FAIRifier-Session-Id: ${SESSION_ID}" \
-  -F "sample_document=earthworm_paper" \
+  -F "sample_document=earthworm_quickstart" \
   -F "demo=true" | jq '.project_id, .status'
 ```
 

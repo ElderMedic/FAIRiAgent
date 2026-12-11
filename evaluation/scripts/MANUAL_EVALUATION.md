@@ -6,13 +6,13 @@
 
 #### For Qwen Models:
 ```bash
-cd /Users/changlinke/Documents/Main/SSB/PhD/Research/FAIRiAgent
+cd <repo-root>
 ./evaluation/scripts/setup_qwen_configs.sh your_dashscope_api_key
 ```
 
 #### For OpenAI Models:
 ```bash
-cd /Users/changlinke/Documents/Main/SSB/PhD/Research/FAIRiAgent
+cd <repo-root>
 ./evaluation/scripts/setup_openai_configs.sh your_openai_api_key
 ```
 
@@ -25,12 +25,16 @@ mamba activate FAIRiAgent
 python evaluation/scripts/run_batch_evaluation.py \
   --env-file evaluation/config/env.evaluation \
   --model-configs evaluation/config/model_configs/openai_gpt4o.env \
-  --ground-truth evaluation/datasets/annotated/ground_truth_v1.json \
+  --ground-truth <ground-truth.json> \
   --output-dir evaluation/runs/manual_$(date +%Y%m%d_%H%M%S) \
   --repeats 3 \
   --workers 3 \
   --approval-id <researcher-approval-id>
 ```
+
+`<ground-truth.json>` is a ground-truth file you build with
+`evaluation/scripts/prepare_ground_truth.py` (see section 2 of
+[evaluation/README.md](../README.md)).
 
 This historical runner now requires `--approval-id` before it can make model
 calls. New benchmark work should use the v2 manifest runner and its explicit
@@ -78,7 +82,7 @@ After all runs complete, evaluation metrics are automatically computed. To manua
 ```bash
 python evaluation/scripts/evaluate_outputs.py \
   --run-dir evaluation/runs/openai_parallel_YYYYMMDD_HHMMSS \
-  --ground-truth evaluation/datasets/annotated/ground_truth_v1.json \
+  --ground-truth <ground-truth.json> \
   --env-file evaluation/config/env.evaluation \
   --approval-id <researcher-approval-id>
 ```

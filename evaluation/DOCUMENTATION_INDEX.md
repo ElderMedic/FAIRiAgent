@@ -9,5 +9,3 @@ This file is a pointer only. Use:
 Env-file names such as `phase4_tuned` and `shadow` are hybrid-retrieval
 rollout aliases, not publication condition IDs. See
 [evaluation/config/README.md](config/README.md).
-
-Campaign scores and manuscript drafts stay local.

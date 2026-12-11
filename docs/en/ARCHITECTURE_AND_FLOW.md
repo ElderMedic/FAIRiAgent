@@ -54,6 +54,12 @@ flowchart TD
         end
     end
 
+    subgraph POST["🧮 Matrix Compilation & Finalization"]
+        K[🧮 ISA Matrix Compiler<br/>Deterministic Columns×Rows]
+        AR[🔧 Auto Repair]
+        FN[🏁 Finalize]
+    end
+
     subgraph EXTERNAL["🌐 External Services"]
         API[🗄️ FAIR-DS API<br/>59 Packages, 892 Terms]
         FAIR[📊 FAIR-DS Validator<br/>ShEx Schema]
@@ -72,11 +78,15 @@ flowchart TD
     API -.->|packages, terms| E
     E -.->|api_capabilities| C2
     C2 -->|ACCEPT| E2
+    C2 -->|ACCEPT| F
     C2 -->|RETRY| E
-    E2 --> F
+    E2 --> H
     C3 -->|ACCEPT| H
     C3 -->|RETRY| F
-    H --> J
+    H --> K
+    K --> AR
+    AR --> FN
+    FN --> J
     J --> R
     FAIR -.->|validate| J
 
@@ -109,14 +119,23 @@ flowchart TD
    structure; downstream agents may not merge or invent entities.
    Initial planning and scope review read the same complete working text;
    later sections must be available before the entity graph is fixed.
-6. **JSON Generator**: Maps extracted info to selected FAIR-DS field contracts.
+6. **JSON Generator**: Extracts document-level values for the selected FAIR-DS
+   field contracts; per-entity values come from the ISA Value Mapper.
+   - **Runs alongside the planner**: by default Steps 5 and 6 run concurrently
+     and join before the ISA Value Mapper; plan-mapped fields the generator
+     could not see are added afterwards. `FAIRIFIER_PARALLEL_PLAN_AND_JSON=false`
+     restores the serial order, and `FAIRIFIER_JSONGEN_PER_ENTITY=true` restores
+     per-entity generation (which also runs after the planner).
    - **Recursive Batch Splitting**: Auto-detects truncation and splits batches (16→8→4→2→1 fields) to prevent token window overflow.
    - Routed to **Critic evaluation** → ACCEPT / RETRY.
    - **Cross-layer rollback** (ρ mechanism): JSON hard-gate failure triggers KnowledgeRetriever redo.
 7. **ISA Value Mapper**: Projects source-backed values onto the locked entity
-   graph, enforces field/value contracts and evidence scope, and compiles the
-   canonical JSON/Excel matrix. Large planned matrices use batches of at most
-   16 entities, 12 columns, and 16,000 estimated output characters. Each batch
+   graph and enforces field/value contracts and evidence scope. The
+   deterministic ISA Matrix Compiler (`IsaMatrixCompilerNode`) then compiles
+   the canonical JSON/Excel matrix as the sole writer of ISA columns×rows,
+   followed by auto-repair and finalization. Large planned matrices use
+   batches of at most 16 entities, 12 columns, and 16,000 estimated output
+   characters. Each batch
    receives complete target identities, ancestors, field definitions, and a
    separate source-evidence budget. Missing rows, conflicting identities, and
    truncated responses require review; successful batches remain intact.
@@ -125,7 +144,16 @@ flowchart TD
    64 cells. Original source passages are balanced across fields before
    generated hints consume the context budget. Truncated review responses
    cannot overwrite cells; a service failure stops further review calls while
-   retaining completed decisions.
+   retaining completed decisions. An LLM service failure during mapping or
+   record review is recorded as an error, and the workflow then ends with
+   status failed instead of saving a workbook with blank result columns.
+   Paper tables are rendered as header-labelled rows. A value read from a
+   table must be the cell in its record's own row and column, with the unit
+   taken from the column header.
+   Plan values copied from source tables are normalized per column with
+   checked rules: dates must parse with one format for the whole column, a
+   unit needs a source quote, missing-value terms and value maps must pass the
+   field contract, and ontology IDs come from OLS4 candidates.
    Nonliteral vocabulary labels and summaries also receive record-level review,
    including fully populated columns. Empty selected columns with extracted
    candidates receive the same review, including candidates quoted verbatim.
@@ -199,6 +227,8 @@ plan, outside the metadata sheet rows.
 - **Retry Attempts**: Up to 2 retries per agent (configurable via `max_step_retries`).
 - **Global Limit**: Maximum total retries across all agents (configurable via `max_global_retries`).
 - **No-Progress Exit**: If the score is unchanged for 2 consecutive attempts, the workflow accepts the output with a review flag to prevent infinite loops.
+- **Regression Exit**: A retry that scores lower than the previous attempt by more than `FAIRIFIER_RETRY_MIN_SCORE_DELTA` (default 0.02) ends the loop, and the best-scoring attempt is restored as the output.
+- **Entity Plan Attempts**: EntityStructurePlanner makes up to 3 planning attempts before its hard gate (`FAIRIFIER_ENTITY_PLAN_MAX_ATTEMPTS`, clamped to 1–5); each later attempt receives the previous validation errors.
 - **Cross-Layer Rollback (ρ)**: A validation failure in JSON generation routes feedback back to the Knowledge Retriever rather than just retrying JSON mapping.
 - **Feedback Deduplication**: Limits guidelines to 10 items per agent to prevent token accumulation.
 
@@ -314,6 +344,10 @@ Key artifacts include:
    gates. Usage or pricing that a provider does not expose is marked
    `insufficient_data` rather than estimated as zero.
 8. **`reports/validation_report.txt`**: ShEx/validator report (optional).
+9. **`reports/entity_plan.json`**: The entity plan and its validation result,
+   including the review receipts described in section 2.
+10. **`reports/workflow_trace.json`** and **`reports/fill_tasks.json`**: Node
+    trace and planned-cell fill status (see section 3).
 
 Preserved source files live under `workspace/source_workspace/`, not at the run root.
 
@@ -329,8 +363,8 @@ diagnostic and do not change workflow completion status.
 
 ```json
 {
-  "fairifier_version": "V2.3.0",
-  "generated_at": "2026-07-17T18:00:00",
+  "fairifier_version": "V3.0.1",
+  "generated_at": "2026-12-11T18:00:00",
   "document_source": "paper.pdf",
   "overall_confidence": 0.85,
   "metadata": [

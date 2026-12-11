@@ -69,13 +69,11 @@ https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024
 FAIRifier 工作流包含以下节点：
 
 - `read_file`: 读取文档内容
-- `plan_workflow`: LLM 规划工作流策略
-- `parse_document`: 解析文档并提取信息
-- `evaluate_parsing`: Critic 评估解析结果
-- `retrieve_knowledge`: 从 FAIR-DS API 检索知识
-- `evaluate_retrieval`: Critic 评估检索结果
-- `generate_json`: 生成 FAIR-DS 兼容的 JSON 元数据
-- `evaluate_generation`: Critic 评估生成结果
+- `index_sources`: 切分来源文档并构建本次运行的语义索引
+- `section_map_reduce`: 由并行的章节 worker 逐节覆盖文档
+- `orchestrate`: 依次运行各 agent：DocumentParser、工作流规划、KnowledgeRetriever（FAIR-DS API）、EntityStructurePlanner 与 JSONGenerator（并行）、ISAValueMapper，并由 Critic 评估 DocumentParser、KnowledgeRetriever、JSONGenerator 和 ISAValueMapper 的输出
+- `isa_matrix_compiler`: 编译 ISA 列×行矩阵（不调用 LLM）
+- `auto_repair`: 应用受控的确定性修复补丁
 - `finalize`: 完成工作流并生成摘要
 
 ## 🐛 故障排除
@@ -117,7 +115,7 @@ langgraph dev --debug-port 5678
 ## 📝 注意事项
 
 1. **LangSmith 追踪**：所有执行都会自动记录到 LangSmith，确保已设置 `LANGSMITH_API_KEY`
-2. **状态管理**：工作流使用内存检查点（MemorySaver），重启服务器会丢失状态
+2. **状态管理**：Studio 加载的是不带检查点的图，状态持久化由 LangGraph API 服务器负责
 3. **文件路径**：在 Studio 中测试时，确保 `document_path` 指向有效的文件路径
 
 ## 🚀 快速开始

@@ -8,7 +8,10 @@ Recommended path: run the checked-in compose file so FAIR-DS, Qdrant, and the FA
 
 ```bash
 cd docker
-# Optional: set LLM_PROVIDER / API keys / FAIRIFIER_LLM_BASE_URL in docker/.env
+# Required before processing documents: configure the LLM
+cp .env.example .env
+# Edit .env: set LLM_PROVIDER and LLM_API_KEY for a cloud provider,
+# or follow the comments in the file to use Ollama on the host
 docker compose up -d --build
 ```
 
@@ -17,6 +20,8 @@ docker compose up -d --build
 | FAIRiAgent API / Web UI | http://localhost:8000 |
 | FAIR-DS | http://localhost:8083 |
 | Qdrant | http://localhost:6333 |
+
+Set `FAIRIFIER_HOST_PORT` in `docker/.env` to publish the API on a host port other than 8000.
 
 Notes for new users:
 
@@ -52,8 +57,25 @@ services:
     build:
       context: ..
       dockerfile: ${FAIRIFIER_DOCKERFILE:-Dockerfile}
+    command:
+      [
+        "python",
+        "-m",
+        "uvicorn",
+        "fairifier.apps.api.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+      ]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     ports:
-      - "8000:8000"
+      - "${FAIRIFIER_HOST_PORT:-8000}:8000"
     environment:
       LLM_PROVIDER: ${LLM_PROVIDER:-qwen}
       FAIRIFIER_LLM_MODEL: ${FAIRIFIER_LLM_MODEL:-qwen-flash}
@@ -66,6 +88,7 @@ services:
       LLM_ENABLE_THINKING: ${LLM_ENABLE_THINKING:-true}
       FAIRIFIER_ENABLE_DEEP_AGENTS: ${FAIRIFIER_ENABLE_DEEP_AGENTS:-true}
       FAIR_DS_API_URL: ${FAIRIFIER_COMPOSE_FAIR_DS_URL:-http://fairds:8083}
+      CROSSREF_MAILTO: ${CROSSREF_MAILTO:-}
       MINERU_ENABLED: ${MINERU_ENABLED:-false}
       MINERU_SERVER_URL: ${MINERU_SERVER_URL:-http://host.docker.internal:30000}
       CHECKPOINTER_BACKEND: ${CHECKPOINTER_BACKEND:-sqlite}
@@ -78,6 +101,8 @@ services:
       MEM0_EMBEDDING_BASE_URL: ${MEM0_EMBEDDING_BASE_URL:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1}
       MEM0_EMBEDDING_API_KEY: ${MEM0_EMBEDDING_API_KEY:-}
       MEM0_EMBEDDING_DIMS: ${MEM0_EMBEDDING_DIMS:-1024}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-fairifier}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

@@ -1,6 +1,6 @@
 # 🐛 FAIRiAgent Quickstart: Earthworm RNA-seq Toxicology Study
 
-Welcome to the FAIRiAgent Quickstart! This folder contains a pre-packaged, non-sensitive, fully public test dataset designed to help you quickly run and experience the complete FAIRiAgent multi-agent workflow.
+Welcome to the FAIRiAgent Quickstart! This folder contains a pre-packaged, publicly available test dataset designed to help you quickly run and experience the complete FAIRiAgent multi-agent workflow.
 
 This dataset demonstrates FAIRiAgent metadata extraction and ISA-Tab reconstruction on a complex multi-experimental biomedical study.
 
@@ -28,7 +28,7 @@ Running this quickstart demonstrates the core advanced features of FAIRiAgent:
 1. **Multi-Source Ingestion Auto-Discovery**:
     When you pass the `.md` paper to FAIRiAgent, it automatically scans the parent directory, discovers the adjacent `Diagonal_RNAseq_Earthworms.xlsx` spreadsheet, parses its rows, and makes them searchable. The agent will retrieve wet-lab measurements from the Excel sheets and merge them with paper text context.
 2. **Multi-Agent Critique and Self-Correction**:
-    The agent iterates across 6 distinct stages (Document Parsing, Knowledge Retrieval, JSON Generation, Value Mapping, and LLM Critic loops) to align the multi-row `observationunit`, `sample`, and `assay` tables, achieving clean structural conformity.
+    The agent works through document parsing, knowledge retrieval, entity-structure planning (reported records are reviewed before use), JSON generation, ISA value mapping from the source tables, and LLM critic loops to align the multi-row `observationunit`, `sample`, and `assay` tables, achieving clean structural conformity.
 
 ---
 
@@ -44,10 +44,11 @@ mamba run -n FAIRiAgent python run_fairifier.py process examples/quickstart/eart
 ```
 
 ### Step 3: Inspect the Outputs
-Once completed, a run output folder will be generated under `output/fairifier_<timestamp>_xxxxxx/` containing:
-*   `metadata.json`: The fully structured ISA-Tab metadata JSON.
-*   `metadata_fairds.xlsx`: The spreadsheet ready to be loaded into the FAIR Data Station.
-*   `workflow_report.txt` / `workflow_report.json`: Detailed execution report and quality metrics.
+Once completed, a run output folder will be generated under `output/<YYYYMMDD_HHMMSS>/` (the CLI prints the exact path) containing:
+*   `deliverables/metadata.json`: The fully structured ISA-Tab metadata JSON.
+*   `deliverables/metadata_fairds.xlsx`: The spreadsheet ready to be loaded into the FAIR Data Station.
+*   `reports/workflow_report.txt` / `reports/workflow_report.json`: Detailed execution report and quality metrics.
+*   `logs/processing_log.jsonl`: Step-by-step processing log.
 
 ---
 

@@ -7,7 +7,7 @@
 **Generate FAIR-DS compatible metadata from research documents**
 
 [![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://www.python.org/)
-[![LangGraph](https://img.shields.io/badge/LangGraph-0.2+-green.svg)](https://langchain-ai.github.io/langgraph/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-1.0+-green.svg)](https://langchain-ai.github.io/langgraph/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![FAIR-DS](https://img.shields.io/badge/FAIR--DS-Compatible-orange.svg)](https://fairds.fairbydesign.nl/)
 
@@ -43,6 +43,8 @@ FAIRiAgent is a **multi-agent framework** built with LangGraph and LangChain tha
 *   🎨 **Usable**: React Web UI for file upload, configuration, log streaming, and download.
 *   🔧 **Flexible**: Supports local models (Ollama) and cloud providers (OpenAI, Gemini, Qwen, Anthropic, DeepSeek, Zhipu).
 *   📂 **Multi-source aware**: Auto-discovers adjacent supplements/tables into a source workspace and can visualize hybrid retrieval in the Web UI.
+*   🧱 **Structure first**: Plans the ISA entity structure (observation units, samples, assays) and the materials and results a paper reports as records, under an independent review step, before any values are filled.
+*   📋 **Table-grounded values**: Resolves each record's values against the cells of the source tables and normalizes dates, units, missing-value terms and ontology labels.
 
 ### 📈 The Problem We Solve
 
@@ -154,6 +156,8 @@ mamba run -n FAIRiAgent python run_fairifier.py webui
 # Open http://localhost:8000
 ```
 
+**Outputs:** each run writes to `output/<YYYYMMDD_HHMMSS>/` (the CLI prints the exact path). The metadata is in `deliverables/metadata.json` and the FAIR-DS workbook in `deliverables/metadata_fairds.xlsx`; reports go to `reports/` and logs to `logs/`.
+
 ---
 
 ## 📖 Documentation
@@ -185,9 +189,9 @@ Full catalog: [docs/INDEX.md](docs/INDEX.md). Bilingual front door: [docs/README
 ## 🔒 Security Notice
 
 > [!IMPORTANT]
-> Keep your configuration files (`.env`, `api_keys.txt`) private. Do not check these files or experimental evaluation run files into public Git repositories.
+> Keep your configuration files (`.env`, `api_keys.txt`) out of Git. Do not commit them or evaluation run outputs.
 >
-> Please ensure that no API keys or private evaluation results are committed. They are gitignored locally by default.
+> API keys and run outputs are gitignored by default.
 
 ---
 

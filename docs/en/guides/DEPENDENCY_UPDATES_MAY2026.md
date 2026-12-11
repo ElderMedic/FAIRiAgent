@@ -2,6 +2,9 @@
 
 > Historical one-off note. Current versions live in `requirements.txt` /
 > `pyproject.toml` and [CHANGELOG](../../CHANGELOG.md). Not a setup guide.
+> Since 3.0.0, FastAPI is pinned below 0.118 again (reverses §2.2), and on
+> Linux the package preloads the environment's libstdc++ at import, so the
+> manual §2.5 step is not needed for normal use.
 
 ## 1. Overview of Upgrades
 The project's core dependencies have been brought up to date with their latest stable releases to ensure long-term security, better performance, and access to new features (such as Mem0's v3 memory algorithm and BioContainers integrations).

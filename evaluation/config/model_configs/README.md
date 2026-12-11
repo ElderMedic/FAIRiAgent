@@ -1,9 +1,15 @@
 # Optional: per-model env files
 
-The release-specific model profiles are the five env files selected by the
+The release-specific model profiles are the env files selected by the
 benchmark plan. Their sampling values are derived from the official cards in
 `../model_card_registry.json`; do not silently replace them with the generic
 defaults in `env.evaluation.template`.
+
+This folder ships three files: `ollama_gpt-oss-20b_v1.5.0.env`,
+`ollama_qwen3.8-27b.env.template` and `vllm_qwen3.8-27b.env.template`.
+Every other profile named below is a `.env` file you create yourself (from
+`../env.evaluation.template` or one of the shipped templates) with the
+settings listed; `*.env` files here are gitignored.
 
 ### Thinking default (new profiles)
 
@@ -26,7 +32,7 @@ The current provisional panel is:
 | `deepseek_v4-pro_v1.4.0.env` | reasoning, tools, structured output; non-think/think/think-max | `temperature=1.0`, `top_p=1.0`, non-think |
 | `ollama_gpt-oss.env` | reasoning, tools, function calling, structured output; low/medium/high effort | `temperature=1.0`, `top_p=1.0`, thinking disabled |
 | `ollama_qwen3.6-27b_v1.4.0.env` | text/image, reasoning, tools, function calling, structured output | non-thinking card profile: `temperature=0.7`, `top_p=0.80`, `top_k=20`, `presence_penalty=1.5`, `repeat_penalty=1.0` |
-| `ollama_qwen3.8-27b.env` | text/image/video, reasoning, tools, function calling, structured output | **thinking on** (default for this hybrid-thinking model); thinking-mode card: `temperature=1.0`, `top_p=0.95`, `top_k=20`, `presence_penalty=0.0`, `repeat_penalty=1.0` (PETase-3 complete-system trial; not in the 2026-07-21 frozen panel) |
+| `ollama_qwen3.8-27b.env` | text/image/video, reasoning, tools, function calling, structured output | **thinking on** (default for this hybrid-thinking model); thinking-mode card: `temperature=1.0`, `top_p=0.95`, `top_k=20`, `presence_penalty=0.0`, `repeat_penalty=1.0` (not in the 2026-07-21 frozen panel) |
 | `ollama_gemma4-26b_v1.4.0.env` | text/image, reasoning, tools, function calling, structured output | `temperature=1.0`, `top_p=0.95`, `top_k=64`, thinking disabled |
 
 ### Thinking-Enabled Local & API Variants (For Independent Evaluation Runs)
@@ -117,6 +123,8 @@ Ollama library tag (`qwen3.8:27b`, ~18GB):
 
 ```bash
 # After: docker exec ollama ollama pull qwen3.8:27b
+cp evaluation/config/model_configs/ollama_qwen3.8-27b.env.template \
+  evaluation/config/model_configs/ollama_qwen3.8-27b.env
 mamba run -n FAIRiAgent python -m fairifier.cli process examples/inputs/sample_study.txt \
   --output-dir output/smoke_qwen3.8-27b-ollama \
   --env-file evaluation/config/model_configs/ollama_qwen3.8-27b.env \
@@ -130,15 +138,7 @@ Official vLLM flags: `--reasoning-parser qwen3`, `--tool-call-parser qwen3_coder
 ```bash
 # Fast text smoke (~minutes) on sample_study.txt
 mamba run -n FAIRiAgent python -m fairifier.cli process examples/inputs/sample_study.txt \
-  --output-dir output/smoke_granite4.1-8b \
-  --env-file evaluation/config/model_configs/ollama_granite4.1-8b_v1.4.0.env \
-  --project-id smoke_granite4.1-8b
-
-# Paper-bundle smoke (earthworm PDF, one model)
-mamba run -n FAIRiAgent python evaluation/paper_experiments_v1/run_local_paper_smoke.py \
-  --doc earthworm --models granite4.1-8b --repeats 1 --workers 1 --timeout 7200
-
-# Batch: multiple new models on earthworm
-mamba run -n FAIRiAgent python evaluation/paper_experiments_v1/run_local_paper_smoke.py \
-  --doc earthworm --models gemma4-12b qwen3-14b granite4.1-8b lfm2.5-8b --repeats 1
+  --output-dir output/smoke_gpt-oss-20b \
+  --env-file evaluation/config/model_configs/ollama_gpt-oss-20b_v1.5.0.env \
+  --project-id smoke_gpt-oss-20b
 ```

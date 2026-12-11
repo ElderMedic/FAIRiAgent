@@ -27,7 +27,7 @@ FAIRIFIER_LLM_BASE_URL=http://localhost:11434
 
 说明：
 
-- `FAIRIFIER_LLM_BASE_URL` 主要给 `ollama` 和 OpenAI-compatible 接口使用。
+- `FAIRIFIER_LLM_BASE_URL` 用于 `ollama`；`qwen`、`deepseek`、`zhipu` 在未设置各自的 base URL 变量时也会使用它。`openai` 忽略它，请改用 `OPENAI_API_BASE_URL`。
 - `gemini` 和 `anthropic` 使用官方 SDK/API，不依赖自定义 base URL。
 - 只设置 `LANGSMITH_API_KEY` 不会打开 tracing。还需要 `LANGCHAIN_TRACING_V2=true`（或 `LANGSMITH_TRACING` / `LANGSMITH_ENABLE`）。
 
@@ -109,6 +109,18 @@ LLM_API_KEY=your_zhipu_api_key
 # ZHIPU_API_KEY=your_zhipu_api_key
 ```
 
+### 本地 OpenAI 兼容服务（vLLM）
+
+`vllm`、`sglang`、`lmdeploy` 都是 `openai` 的别名。用 `OPENAI_API_BASE_URL` 指向服务地址；`FAIRIFIER_LLM_BASE_URL` 对这个 provider 不起作用。本地地址可以不填 API key。
+
+```bash
+LLM_PROVIDER=vllm
+FAIRIFIER_LLM_MODEL=Qwen/Qwen3.8-27B
+OPENAI_API_BASE_URL=http://127.0.0.1:8001/v1
+```
+
+随仓库提供的预设 `evaluation/config/model_configs/vllm_qwen3.8-27b.env.template` 走另一条路：`LLM_PROVIDER=qwen` 加 `QWEN_API_BASE_URL=http://127.0.0.1:8001/v1`。`qwen` provider 要求 `LLM_API_KEY` 非空，本地服务填任意值即可。
+
 ## 安装
 
 先安装项目依赖：
@@ -156,6 +168,22 @@ Kimi K3 是 OpenAI 兼容接口上的模型名，不是单独的 provider。思�
   - 本地 Ollama 模型
 - tracing 需要同时具备 API key 和 `LANGCHAIN_TRACING_V2=true`
 
+## 采样与推理控制
+
+| 变量 | 默认值 | 作用 |
+|---|---|---|
+| `LLM_TOP_P` | 未设置（provider 默认） | nucleus 采样 |
+| `LLM_TOP_K` | 未设置 | top-k；OpenAI 兼容接口通过 `extra_body` 传入 |
+| `LLM_TIMEOUT` | `180` | 单次调用 HTTP 超时（秒，OpenAI 兼容 provider） |
+| `LLM_REPEAT_PENALTY` | 未设置 | Ollama `repeat_penalty` |
+| `LLM_PRESENCE_PENALTY` | 未设置 | Ollama `presence_penalty` |
+| `LLM_REASONING_EFFORT` | 未设置 | provider 支持时的推理深度（如 `low`/`medium`/`high`） |
+| `LLM_USE_RESPONSES_API` | `auto` | `true`/`false`/`auto`；`auto` 在官方 `api.openai.com` 上启用 Responses API |
+| `FAIRIFIER_MAPPING_LLM_MODEL` | 空（使用主模型） | ISA 映射和记录复核使用的较小模型，同一 provider/端点 |
+| `FAIRIFIER_OLLAMA_NUM_CTX` | `0`（服务端默认） | Ollama 单次请求的上下文窗口 |
+
+带注释的示例见 `env.example` 的 LLM Parameters 一节。
+
 ## 常见问题
 
 ### 提供商名称不识别
@@ -170,10 +198,12 @@ Kimi K3 是 OpenAI 兼容接口上的模型名，不是单独的 provider。思�
 - `deepseek`
 - `zhipu`
 
-内部还支持两个别名：
+内部还支持以下别名：
 
 - `google` -> `gemini`
 - `claude` -> `anthropic`
+- `glm`、`zhipuai` -> `zhipu`
+- `vllm`、`sglang`、`lmdeploy` -> `openai`
 
 ### Gemini API Key 未生效
 
@@ -207,8 +237,8 @@ Kimi K3 是 OpenAI 兼容接口上的模型名，不是单独的 provider。思�
 ### base URL 应该怎么理解
 
 - `ollama`：使用 `FAIRIFIER_LLM_BASE_URL`
-- `openai`：可选自定义 base URL，不设置时走官方 API
-- `qwen`：走 Qwen/DashScope 的 OpenAI-compatible 配置路径
+- `openai`（以及 `vllm`/`sglang`/`lmdeploy`）：使用 `OPENAI_API_BASE_URL`，不设置时走 `https://api.openai.com/v1`；忽略 `FAIRIFIER_LLM_BASE_URL`
+- `qwen`：使用 `QWEN_API_BASE_URL`，不设置时走 DashScope 的 OpenAI-compatible 端点
 - `zhipu`：走 OpenAI 兼容模式，默认 base URL 已经内置，无需额外配置
 - `deepseek`：默认 `https://api.deepseek.com`，可用 `DEEPSEEK_API_BASE_URL` 覆盖
 - `gemini` 和 `anthropic`：走官方 SDK/API 路径，不需要自定义 base URL

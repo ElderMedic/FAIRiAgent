@@ -5,9 +5,6 @@ development campaigns are tracked separately from this public contract.
 
 **Last updated:** 2026-09-10
 
-**Implementation plan and development log:**
-[Evaluation Benchmark Redesign and Implementation Plan](../../evaluation/EVALUATION_IMPROVEMENT_PLAN.md)
-
 ## Purpose
 
 FAIRiAgent is evaluated as a system that converts real scientific documents
@@ -35,10 +32,9 @@ does not select the best repetition.
 
 ## Ground truth and FAIR-DS packages
 
-Human annotation is the sole source of reference answers. In particular, the
-PETase ground truth was converted from human annotation into the repository
-format. Its annotators did not supply evidence spans, so `_evidence` is neither
-required nor reconstructed. Model-generated provenance is evaluated separately
+Human annotation is the sole source of reference answers. Some reference
+collections carry no evidence spans; `_evidence` is never required or
+reconstructed. Model-generated provenance is evaluated separately
 and is never presented as human ground truth.
 
 The local PETase FAIR-DS package is a temporary transport mirror of a package
@@ -190,9 +186,8 @@ not publication terminology.
 
 Those aliases name **evaluation env files**, not conditions. `shadow` keeps
 hybrid retrieval off the prompt (`FAIRIFIER_RETRIEVAL_SHADOW_MODE=true`).
-`phase4` turns hybrid retrieval **on in the prompt**. `phase4_tuned`
-(`evaluation/config/env.evaluation.phase4_tuned`) is that hybrid-in-prompt
-stack with a tighter snippet/rerank budget and lexical-priority blend
+`phase4` turns hybrid retrieval **on in the prompt**. `phase4_tuned` is that
+hybrid-in-prompt stack with a tighter snippet/rerank budget and lexical-priority blend
 (final snippets 5, evidence snippets per field 3, rerank candidates 12,
 semantic max hits 16). `shadow_tuned` uses the same budget for a lexical-prompt
 A/B. In the v2 harness, `phase4_tuned` is the usual **complete-system base
@@ -204,6 +199,6 @@ repository and evaluator commits, package identity, model identity, prompts and
 tool-contract hashes, service versions, local hardware where applicable,
 resource ceilings, repetition schedule, price table, and every outcome.
 
-The complete schemas, provisional success thresholds, implementation stages,
-test fixtures, acceptance criteria, and decision log are maintained in the
-[implementation plan](../../evaluation/EVALUATION_IMPROVEMENT_PLAN.md).
+The schemas are in `evaluation/schemas/`. The provisional Standard and Strict
+per-axis success thresholds are defined and applied in
+`evaluation/benchmark/scorer.py`.

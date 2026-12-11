@@ -27,7 +27,7 @@ FAIRIFIER_LLM_BASE_URL=http://localhost:11434
 
 Notes:
 
-- `FAIRIFIER_LLM_BASE_URL` is mainly used for `ollama` and OpenAI-compatible endpoints.
+- `FAIRIFIER_LLM_BASE_URL` is used for `ollama`, and for `qwen`, `deepseek` and `zhipu` when their provider-specific base-URL variable is unset. `openai` ignores it; set `OPENAI_API_BASE_URL` instead.
 - `gemini` and `anthropic` use their official SDK/API endpoints and ignore `FAIRIFIER_LLM_BASE_URL`.
 - `LANGSMITH_API_KEY` does not turn tracing on by itself. Also set `LANGCHAIN_TRACING_V2=true` (or `LANGSMITH_TRACING` / `LANGSMITH_ENABLE`).
 
@@ -108,6 +108,18 @@ LLM_API_KEY=your_zhipu_api_key
 # ZHIPU_API_KEY=your_zhipu_api_key
 ```
 
+### Local OpenAI-compatible server (vLLM)
+
+`vllm`, `sglang` and `lmdeploy` are aliases for `openai`. Point the client at the server with `OPENAI_API_BASE_URL`; `FAIRIFIER_LLM_BASE_URL` has no effect for this provider. On a local address the API key may be left empty.
+
+```bash
+LLM_PROVIDER=vllm
+FAIRIFIER_LLM_MODEL=Qwen/Qwen3.8-27B
+OPENAI_API_BASE_URL=http://127.0.0.1:8001/v1
+```
+
+The shipped preset `evaluation/config/model_configs/vllm_qwen3.8-27b.env.template` takes the other route: `LLM_PROVIDER=qwen` with `QWEN_API_BASE_URL=http://127.0.0.1:8001/v1`. The `qwen` provider needs a non-empty `LLM_API_KEY`; any value works for a local server.
+
 ## Install Requirements
 
 Install the project dependencies first:
@@ -155,6 +167,22 @@ Kimi K3 is an OpenAI-compatible model name, not a separate provider. The client 
   - local Ollama models if you want offline/local runs
 - Tracing requires both an API key and `LANGCHAIN_TRACING_V2=true`
 
+## Sampling and Reasoning Controls
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LLM_TOP_P` | unset (provider default) | Nucleus sampling |
+| `LLM_TOP_K` | unset | Top-k; sent via `extra_body` for OpenAI-compatible APIs |
+| `LLM_TIMEOUT` | `180` | Per-call HTTP timeout in seconds (OpenAI-compatible providers) |
+| `LLM_REPEAT_PENALTY` | unset | Ollama `repeat_penalty` |
+| `LLM_PRESENCE_PENALTY` | unset | Ollama `presence_penalty` |
+| `LLM_REASONING_EFFORT` | unset | Reasoning depth when the provider supports it (for example `low`/`medium`/`high`) |
+| `LLM_USE_RESPONSES_API` | `auto` | `true`/`false`/`auto`; `auto` uses the Responses API on official `api.openai.com` |
+| `FAIRIFIER_MAPPING_LLM_MODEL` | empty (main model) | Smaller model on the same provider/endpoint for ISA mapping and record review |
+| `FAIRIFIER_OLLAMA_NUM_CTX` | `0` (server default) | Ollama per-request context window |
+
+See the LLM Parameters section of `env.example` for commented examples.
+
 ## Troubleshooting
 
 ### Provider not recognized
@@ -173,6 +201,8 @@ Aliases normalized internally:
 
 - `google` -> `gemini`
 - `claude` -> `anthropic`
+- `glm`, `zhipuai` -> `zhipu`
+- `vllm`, `sglang`, `lmdeploy` -> `openai`
 
 ### Gemini API key not found
 
@@ -206,8 +236,8 @@ Set one of:
 ### Base URL confusion
 
 - `ollama`: uses `FAIRIFIER_LLM_BASE_URL`
-- `openai`: optional custom base URL, otherwise official API
-- `qwen`: uses Qwen/DashScope-compatible endpoint handling
+- `openai` (and `vllm`/`sglang`/`lmdeploy`): uses `OPENAI_API_BASE_URL`, otherwise `https://api.openai.com/v1`; `FAIRIFIER_LLM_BASE_URL` is ignored
+- `qwen`: uses `QWEN_API_BASE_URL`, otherwise DashScope's OpenAI-compatible endpoint
 - `zhipu`: uses OpenAI-compatible endpoint with default base URL built-in
 - `deepseek`: uses `https://api.deepseek.com` unless `DEEPSEEK_API_BASE_URL` is set
 - `gemini` and `anthropic`: official SDK/API path, no custom base URL needed

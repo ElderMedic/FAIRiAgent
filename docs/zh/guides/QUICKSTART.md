@@ -18,7 +18,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-云端提供商不要把 `FAIRIFIER_LLM_BASE_URL` 改成厂商地址。Compose 里的 `http://host.docker.internal:11434` 只表示宿主机 Ollama；Qwen、DeepSeek、智谱会改用各自的官方 API。显式覆盖用 `QWEN_API_BASE_URL`、`DEEPSEEK_API_BASE_URL` 或 `ZHIPU_API_BASE_URL`。
+云端提供商不要把 `FAIRIFIER_LLM_BASE_URL` 改成厂商地址。Compose 里的 `http://host.docker.internal:11434` 只表示宿主机 Ollama；Qwen、DeepSeek、智谱会改用各自的官方 API。Compose 只把 `QWEN_API_BASE_URL` 传进容器，可在 `docker/.env` 里显式覆盖；`DEEPSEEK_API_BASE_URL` 和 `ZHIPU_API_BASE_URL` 只在本机 Python 路径的 `.env` 里生效。
 
 **安装检查：**
 
